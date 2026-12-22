@@ -1,7 +1,7 @@
 // All drawing: sunset sky, pseudo-3D road, karts, scenery, HUD and menus.
 
 import { SEGMENT_LENGTH } from './track.js';
-import { TRACK_CHOICES, KART_PAINTS } from './config.js';
+import { TRACK_CHOICES, DRIVERS } from './config.js';
 
 const ROAD_WIDTH = 2100;
 const CAMERA_HEIGHT = 1150;
@@ -60,16 +60,23 @@ export function menuButtons(width, height, state) {
   const cx = width / 2;
   if (state.mode === 'menu') {
     return [
-      { id: 'start', label: '▶  START RACE', x: cx - 210, y: 392, w: 420, h: 62, primary: true },
-      { id: 'track', label: `Track: ${TRACK_CHOICES[state.trackChoice].name}`, x: cx - 210, y: 466, w: 420, h: 46 },
-      { id: 'paint', label: `Kart paint: ${KART_PAINTS[state.paintChoice].name}`, x: cx - 210, y: 522, w: 420, h: 46 },
-      { id: 'help', label: state.showHelp ? 'Hide how to play' : 'How to play', x: cx - 210, y: 578, w: 420, h: 46 },
+      { id: 'cup', label: '🏆  START GRAND PRIX CUP', x: cx - 250, y: 470, w: 500, h: 60, primary: true },
+      { id: 'driver', label: `Driver: ${DRIVERS[state.driverChoice].name}, ${DRIVERS[state.driverChoice].title}`, x: cx - 250, y: 542, w: 500, h: 44 },
+      { id: 'start', label: `Single: ${TRACK_CHOICES[state.trackChoice].short || TRACK_CHOICES[state.trackChoice].name}`, x: cx - 250, y: 594, w: 310, h: 44 },
+      { id: 'track', label: 'Next track ›', x: cx + 72, y: 594, w: 178, h: 44 },
+      { id: 'help', label: state.showHelp ? 'Hide help' : 'How to play', x: cx - 110, y: 646, w: 220, h: 40 },
     ];
   }
   if (state.mode === 'finished') {
+    if (state.cup && !state.cup.done) {
+      return [
+        { id: 'next', label: `▶  CUP RACE ${state.cup.raceIndex + 2} OF 3: ${TRACK_CHOICES[state.cup.raceIndex + 1].name}`, x: cx - 290, y: 588, w: 580, h: 54, primary: true },
+        { id: 'menu', label: 'Quit cup to menu', x: cx - 160, y: 650, w: 320, h: 42 },
+      ];
+    }
     return [
-      { id: 'again', label: '↻  RACE AGAIN', x: cx - 190, y: 566, w: 380, h: 56, primary: true },
-      { id: 'menu', label: 'Back to menu', x: cx - 190, y: 632, w: 380, h: 46 },
+      { id: 'again', label: state.cup ? '🏆  NEW CUP' : '↻  RACE AGAIN', x: cx - 190, y: 588, w: 380, h: 54, primary: true },
+      { id: 'menu', label: 'Back to menu', x: cx - 190, y: 650, w: 380, h: 42 },
     ];
   }
   if (state.mode === 'paused') {
@@ -91,7 +98,30 @@ function drawSky(ctx, width, height, state) {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
 
-  // Low sun with a soft halo.
+  if (choice.night) {
+    // Stars and a harbour moon instead of the sunset.
+    ctx.fillStyle = 'rgba(234,252,255,0.85)';
+    for (let i = 0; i < 90; i++) {
+      const sx = ((i * 173 - state.skyOffset * width) % width + width) % width;
+      const sy = (i * 67) % Math.floor(height * 0.42);
+      ctx.fillRect(sx, sy, i % 5 === 0 ? 3 : 2, i % 5 === 0 ? 3 : 2);
+    }
+    const moonX = width * 0.78 - (state.skyOffset * width) % width;
+    const moonY = height * 0.18;
+    const glow = ctx.createRadialGradient(moonX, moonY, 8, moonX, moonY, 150);
+    glow.addColorStop(0, 'rgba(190,240,255,0.75)');
+    glow.addColorStop(1, 'rgba(120,200,255,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(moonX - 160, moonY - 160, 320, 320);
+    ctx.fillStyle = '#eafcff';
+    ctx.beginPath(); ctx.arc(moonX, moonY, 42, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(160,210,235,0.6)';
+    ctx.beginPath(); ctx.arc(moonX - 14, moonY - 8, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(moonX + 12, moonY + 14, 7, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Low sun with a soft halo, sunset circuits only.
+  if (!choice.night) {
   const sunX = width * 0.72 - (state.skyOffset * width) % width;
   const sunY = height * 0.4;
   const halo = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 190);
@@ -104,9 +134,10 @@ function drawSky(ctx, width, height, state) {
   ctx.beginPath(); ctx.arc(sunX, sunY, 52, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = 'rgba(255,170,90,0.55)';
   for (let i = 0; i < 4; i++) ctx.fillRect(sunX - 52, sunY + 8 + i * 13, 104, 4);
+  }
 
   // Clouds drift with the curves.
-  ctx.fillStyle = 'rgba(255,205,190,0.75)';
+  ctx.fillStyle = choice.night ? 'rgba(90,130,180,0.4)' : 'rgba(255,205,190,0.75)';
   for (let i = 0; i < 7; i++) {
     const cx = ((i * 263 - state.skyOffset * width * 1.6) % (width + 260) + width + 260) % (width + 260) - 130;
     const cy = 52 + (i % 3) * 46;
@@ -195,6 +226,43 @@ function drawRoad(ctx, width, height, state) {
     drawSegmentObjects(ctx, width, height, state, seg);
   }
   drawRivals(ctx, width, height, state, baseIndex);
+  drawProjectiles(ctx, width, height, state);
+}
+
+// Comet Chasers in flight: a glowing head, a tapering tail, and a ring
+// around the kart it is hunting so the hit reads before it lands.
+function drawProjectiles(ctx, width, height, state) {
+  const total = state.track.segments.length;
+  const playerProgress = (state.lap - 1) * state.track.length + state.position;
+  for (const shot of state.projectiles || []) {
+    const dz = shot.progress - playerProgress;
+    if (dz < -800 || dz > DRAW_DISTANCE * SEGMENT_LENGTH * 0.92) continue;
+    const z = ((shot.progress % state.track.length) + state.track.length) % state.track.length;
+    const seg = state.track.segments[Math.floor(z / SEGMENT_LENGTH) % total];
+    if (!seg.p1 || !seg.visible) continue;
+    const pos = spriteScreen(seg, shot.x, width);
+    const size = Math.max(8, pos.scale * width / 2 * 215);
+    const cy = pos.y - size * 0.85;
+    const tail = ctx.createLinearGradient(pos.x, cy + size * 1.5, pos.x, cy);
+    tail.addColorStop(0, 'rgba(255,120,40,0)');
+    tail.addColorStop(1, 'rgba(255,190,70,0.85)');
+    ctx.fillStyle = tail;
+    ctx.beginPath();
+    ctx.moveTo(pos.x - size * 0.32, cy + size * 0.2);
+    ctx.lineTo(pos.x + size * 0.32, cy + size * 0.2);
+    ctx.lineTo(pos.x, cy + size * 1.6);
+    ctx.closePath(); ctx.fill();
+    const glow = ctx.createRadialGradient(pos.x, cy, 2, pos.x, cy, size * 0.85);
+    glow.addColorStop(0, '#fff6d8');
+    glow.addColorStop(0.4, '#ffb703');
+    glow.addColorStop(1, 'rgba(251,133,0,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(pos.x, cy, size * 0.85, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff6e8';
+    ctx.beginPath(); ctx.arc(pos.x, cy, size * 0.3, 0, Math.PI * 2); ctx.fill();
+    if (size > 26) outlinedText(ctx, '☄', pos.x, cy - size * 0.75, Math.min(30, size * 0.55), '#ffd23f');
+    void height;
+  }
 }
 
 function renderSegment(ctx, width, state, seg) {
@@ -254,7 +322,9 @@ function renderSegment(ctx, width, state, seg) {
   }
 
   if (seg.fog < 0.98) {
-    ctx.fillStyle = `rgba(255,154,92,${(1 - seg.fog) * 0.55})`;
+    ctx.fillStyle = choice.night
+      ? `rgba(20,70,120,${(1 - seg.fog) * 0.6})`
+      : `rgba(255,154,92,${(1 - seg.fog) * 0.55})`;
     ctx.fillRect(0, p2.y, width, p1.y - p2.y);
   }
 }
@@ -367,9 +437,10 @@ function drawGantry(ctx, width, state, seg) {
   const bandH = bannerH * 0.78;
   ctx.fillRect(x0 + (x1 - x0) * 0.14, bannerY + bannerH * 0.11, (x1 - x0) * 0.72, bandH);
   if (bannerH > 17) {
-    text(ctx, 'SUNSET CAYENNE GP', (x0 + x1) / 2, bannerY + bannerH / 2, Math.min(34, bandH * 0.62), '#fff6e8');
+    const label = state.track.choice.id === 'lagoon' ? 'LAGOON NIGHT GP'
+      : state.track.choice.id === 'dusk' ? 'PALM DUSK LOOP' : 'SUNSET CAYENNE GP';
+    text(ctx, label, (x0 + x1) / 2, bannerY + bannerH / 2, Math.min(34, bandH * 0.62), '#fff6e8');
   }
-  void state;
 }
 
 function drawPalm(ctx, x, y, h) {
@@ -480,6 +551,57 @@ function drawSign(ctx, x, y, w, label) {
   ctx.strokeStyle = '#063f39';
   ctx.stroke();
   if (w > 44) text(ctx, label, x, y - h * 1.1, w * 0.3, '#063f39');
+}
+
+function drawCrest(ctx, w, h, racer) {
+  const top = -h * 1.16;
+  ctx.fillStyle = racer.helmet;
+  ctx.strokeStyle = 'rgba(20,10,30,0.55)';
+  ctx.lineWidth = Math.max(1.2, w * 0.014);
+  if (racer.crest === 'flame') {
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.07, top + h * 0.08);
+    ctx.quadraticCurveTo(-w * 0.1, top - h * 0.1, 0, top - h * 0.22);
+    ctx.quadraticCurveTo(w * 0.1, top - h * 0.08, w * 0.07, top + h * 0.08);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  } else if (racer.crest === 'horns') {
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(side * w * 0.1, top + h * 0.06);
+      ctx.quadraticCurveTo(side * w * 0.24, top - h * 0.02, side * w * 0.26, top - h * 0.18);
+      ctx.quadraticCurveTo(side * w * 0.16, top - h * 0.08, side * w * 0.16, top + h * 0.08);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+  } else if (racer.crest === 'ears') {
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(side * w * 0.05, top + h * 0.07);
+      ctx.lineTo(side * w * 0.13, top - h * 0.2);
+      ctx.lineTo(side * w * 0.19, top + h * 0.07);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+  } else if (racer.crest === 'fin' || racer.crest === 'wave') {
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.03, top + h * 0.09);
+    ctx.quadraticCurveTo(0, top - h * 0.24, w * 0.14, top - h * 0.1);
+    ctx.quadraticCurveTo(w * 0.05, top - h * 0.02, w * 0.05, top + h * 0.09);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  } else if (racer.crest === 'leaf') {
+    ctx.beginPath();
+    ctx.ellipse(w * 0.06, top - h * 0.08, w * 0.05, h * 0.13, 0.6, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+  } else if (racer.crest === 'star') {
+    ctx.fillStyle = '#ffd23f';
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? w * 0.045 : w * 0.1;
+      const a = -Math.PI / 2 + i * Math.PI / 5;
+      const px = Math.cos(a) * r;
+      const py = top - h * 0.08 + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
 }
 
 // One kart, drawn from behind at (cx, groundY) with body width w.
@@ -593,6 +715,8 @@ export function drawKart(ctx, cx, groundY, w, racer, opts = {}) {
   ctx.beginPath();
   ctx.ellipse(0, -h * 1.05, w * 0.032, h * 0.11, 0, 0, Math.PI * 2);
   ctx.fill();
+  // Helmet crest: each driver reads by silhouette, not just colour.
+  drawCrest(ctx, w, h, racer);
   // Shield bubble.
   if (opts.shield) {
     ctx.fillStyle = 'rgba(140,220,255,0.22)';
@@ -660,7 +784,7 @@ function drawPlayerKart(ctx, width, height, state) {
   const bounce = Math.abs(Math.sin(state.time * 26)) * (state.speed / 12600) * 5;
   const shakeX = state.shake > 0 ? (Math.random() - 0.5) * 14 * state.shake : 0;
   const shakeY = state.shake > 0 ? (Math.random() - 0.5) * 9 * state.shake : 0;
-  let tilt = 0;
+  let tilt = state.steerLean || 0;
   if (state.drift.active) tilt = state.drift.dir * 0.26;
   if (state.spinTimer > 0) tilt = Math.sin(state.time * 20) * 0.65;
   drawKart(ctx, width / 2 + shakeX, height - 22 - bounce + shakeY, 296, racer, {
@@ -743,6 +867,30 @@ function drawMinimap(ctx, x, y, w, h, state) {
   }
 }
 
+function playerCupPoints(state) {
+  const me = state.racers.find(r => r.isPlayer);
+  return me ? me.cupPoints : 0;
+}
+
+// Live order down the left edge: who is ahead, who is hunting you, and
+// where the cup points sit. Small enough to read at a glance.
+function drawPositionsTower(ctx, state) {
+  const order = [...state.racers].sort((a, b) => (a.place || 8) - (b.place || 8));
+  panel(ctx, 22, 134, 150, 8 * 27 + 14, 0.72);
+  order.forEach((racer, i) => {
+    const y = 156 + i * 27;
+    if (racer.isPlayer) {
+      ctx.fillStyle = 'rgba(255,210,63,0.3)';
+      roundRect(ctx, 28, y - 12, 138, 24, 8);
+      ctx.fill();
+    }
+    text(ctx, String(i + 1), 44, y, 18, i === 0 ? '#ffd23f' : '#fff6e8');
+    ctx.fillStyle = racer.color;
+    ctx.beginPath(); ctx.arc(66, y, 8, 0, Math.PI * 2); ctx.fill();
+    text(ctx, racer.name, 82, y, 17, racer.isPlayer ? '#ffd23f' : '#fff6e8', 'left');
+  });
+}
+
 function drawHud(ctx, width, height, state, helpers) {
   const { ordinal, formatTime, items } = helpers;
   // Place and lap, top left.
@@ -757,6 +905,14 @@ function drawHud(ctx, width, height, state, helpers) {
   text(ctx, `BEST LAP ${formatTime(state.bestLap)}`, width / 2, 82, 19, 'rgba(255,246,232,0.8)');
 
   drawMinimap(ctx, width - 212, 20, 190, 150, state);
+  drawPositionsTower(ctx, state);
+  if (state.cup) {
+    const label = `CUP RACE ${state.cup.raceIndex + 1}/3 · ${state.track.choice.name} · YOU ${playerCupPoints(state)} PTS`;
+    ctx.font = '800 18px "Trebuchet MS", Arial, sans-serif';
+    const w = ctx.measureText(label).width + 40;
+    panel(ctx, width / 2 - w / 2, height - 44, w, 34, 0.82);
+    text(ctx, label, width / 2, height - 26, 18, '#ffd23f');
+  }
 
   // Item slot, bottom left.
   panel(ctx, 22, height - 148, 196, 126);
@@ -810,7 +966,7 @@ function drawHud(ctx, width, height, state, helpers) {
   }
 
   if (state.mode === 'countdown') {
-    panel(ctx, width / 2 - 170, 128, 340, 118, 0.72);
+    panel(ctx, width / 2 - 290, 128, 580, 118, 0.72);
     const lit = state.countdown > 2.6 ? 1 : state.countdown > 1.6 ? 2 : 3;
     for (let i = 0; i < 3; i++) {
       ctx.fillStyle = i < lit ? '#e63b3b' : 'rgba(255,246,232,0.22)';
@@ -821,7 +977,7 @@ function drawHud(ctx, width, height, state, helpers) {
       ctx.strokeStyle = 'rgba(24,12,40,0.8)';
       ctx.stroke();
     }
-    text(ctx, 'ON THE GRID', width / 2, 226, 22, '#fff6e8');
+    text(ctx, state.rocketArmed ? 'ROCKET ARMED!' : 'ON THE GRID · throttle on the last light = rocket start', width / 2, 226, 20, state.rocketArmed ? '#ffd23f' : '#fff6e8');
   }
 }
 
@@ -847,65 +1003,117 @@ function drawButtons(ctx, width, height, state) {
   });
 }
 
-function drawMenu(ctx, width, height, state) {
-  ctx.fillStyle = 'rgba(20,8,36,0.34)';
-  ctx.fillRect(0, 0, width, height);
-  outlinedText(ctx, 'SUNSET CAYENNE', width / 2, 104, 84, '#ffd23f');
-  outlinedText(ctx, 'GRAND PRIX', width / 2, 182, 84, '#fff6e8');
-  text(ctx, 'Eight karts. Three laps. One sneaky cut through the palms.', width / 2, 238, 27, '#ffe9c9');
-  const choice = TRACK_CHOICES[state.trackChoice];
-  text(ctx, `${choice.name}  ·  ${choice.tag}`, width / 2, 276, 22, 'rgba(255,246,232,0.92)');
-  // Racer chips.
-  state.racers.forEach((racer, i) => {
-    const x = width / 2 - 350 + i * 100;
-    ctx.fillStyle = racer.color;
-    ctx.strokeStyle = 'rgba(24,12,40,0.8)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.arc(x, 326, 25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    text(ctx, String(racer.number), x, 327, 24, '#241433');
-    text(ctx, racer.name, x, 362, 17, '#fff6e8');
-  });
-  drawButtons(ctx, width, height, state);
-  text(ctx, 'Arrows or WASD drive · Shift drifts · Space uses item · P pauses · M mutes',
-    width / 2, height - 26, 20, 'rgba(255,246,232,0.9)');
-  if (state.showHelp) {
-    panel(ctx, width / 2 - 430, 120, 860, 300, 0.88);
-    outlinedText(ctx, 'HOW TO PLAY', width / 2, 158, 40, '#ffd23f');
-    const lines = [
-      'You start last. Finish first after 3 laps.',
-      'Drive: Arrow keys or WASD. Brake before the hairpin.',
-      'Drift: hold Shift while steering, let go for a boost.',
-      'Gold crates give an item. Space uses it. Back markers draw better items.',
-      'Sand slows you down. The teal Cayenne Cut on the sweeper does not,',
-      'and its boost pads reward anyone brave enough to run wide.',
-      'Ink spins you once. A bubble shield pops instead. The comet crown',
-      'makes you fast and untouchable, and rivals bounce off you.',
-    ];
-    lines.forEach((line, i) => text(ctx, line, width / 2, 204 + i * 27, 22, '#fff6e8'));
+function drawStatBar(ctx, x, y, label, value) {
+  text(ctx, label, x, y, 17, 'rgba(255,246,232,0.9)', 'left');
+  for (let i = 0; i < 5; i++) {
+    ctx.fillStyle = i < value ? '#ffd23f' : 'rgba(255,246,232,0.22)';
+    roundRect(ctx, x + 74 + i * 24, y - 7, 19, 14, 4);
+    ctx.fill();
   }
 }
 
-function drawResults(ctx, width, height, state, helpers) {
-  ctx.fillStyle = 'rgba(20,8,36,0.45)';
+function drawMenu(ctx, width, height, state) {
+  ctx.fillStyle = 'rgba(20,8,36,0.42)';
   ctx.fillRect(0, 0, width, height);
-  outlinedText(ctx, state.place === 1 ? '🏆 YOU WIN!' : `FINISHED ${helpers.ordinal(state.place)}`,
-    width / 2, 84, 66, state.place === 1 ? '#ffd23f' : '#fff6e8');
-  panel(ctx, width / 2 - 330, 128, 660, 416, 0.82);
+  outlinedText(ctx, 'SUNSET CAYENNE', width / 2, 72, 72, '#ffd23f');
+  outlinedText(ctx, 'GRAND PRIX CUP', width / 2, 138, 72, '#fff6e8');
+  text(ctx, 'Three circuits. Eight karts. Points every race. One trophy.', width / 2, 188, 26, '#ffe9c9');
+  // The three cup circuits, left to right in race order.
+  TRACK_CHOICES.forEach((choice, i) => {
+    const x = width / 2 - 330 + i * 230;
+    panel(ctx, x - 104, 212, 208, 74, 0.78);
+    text(ctx, `RACE ${i + 1}`, x, 232, 16, '#7ef0d4');
+    text(ctx, choice.name, x, 256, 20, '#fff6e8');
+    text(ctx, choice.id === 'lagoon' ? 'rain · neon · esses' : choice.id === 'dusk' ? 'tight bends · violet' : 'sunset · the Cut', x, 276, 15, 'rgba(255,246,232,0.8)');
+  });
+  // Driver card: the kart you will actually drive, with its trade-offs.
+  const driver = DRIVERS[state.driverChoice];
+  panel(ctx, width / 2 - 330, 302, 660, 152, 0.85);
+  drawKart(ctx, width / 2 - 218, 442, 168, { ...driver, number: 7 }, {});
+  text(ctx, `${driver.name}`, width / 2 - 88, 330, 34, '#ffd23f', 'left');
+  text(ctx, driver.title, width / 2 + 52, 332, 20, 'rgba(255,246,232,0.85)', 'left');
+  drawStatBar(ctx, width / 2 - 88, 366, 'SPEED', driver.speed);
+  drawStatBar(ctx, width / 2 + 112, 366, 'ACCEL', driver.accel);
+  drawStatBar(ctx, width / 2 - 88, 398, 'DRIFT', driver.drift);
+  drawStatBar(ctx, width / 2 + 112, 398, 'LUCK', driver.luck);
+  text(ctx, 'Click Driver below to swap. Stats change speed, launch, drift and item luck.',
+    width / 2 - 88, 432, 16, 'rgba(255,246,232,0.78)', 'left');
+  drawButtons(ctx, width, height, state);
+  text(ctx, 'Arrows or WASD drive · Shift drifts · Space uses item · P pauses · M mutes',
+    width / 2, height - 16, 18, 'rgba(255,246,232,0.9)');
+  if (state.showHelp) {
+    panel(ctx, width / 2 - 470, 104, 940, 348, 0.92);
+    outlinedText(ctx, 'HOW TO PLAY', width / 2, 140, 40, '#ffd23f');
+    const lines = [
+      'Cup: three circuits, 3 laps each, points for every place. Most points lifts the trophy.',
+      'You start last. Get on the throttle as the last light falls for a rocket start.',
+      'Drive: Arrow keys or WASD. Brake before the hairpin.',
+      'Drift: hold Shift while steering, let go for a boost.',
+      'Gold crates give an item. Space uses it. Back markers draw better items.',
+      'The Comet Chaser homes in on the kart ahead and spins it once.',
+      'Rivals fire comets too. You get a warning, and a bubble shield pops instead.',
+      'Sand slows you down. The teal shortcut apron on each sweeper does not,',
+      'and its boost pads reward anyone brave enough to run wide.',
+    ];
+    lines.forEach((line, i) => text(ctx, line, width / 2, 186 + i * 29, 21, '#fff6e8'));
+  }
+}
+
+function drawPodium(ctx, width, state) {
+  // Top three karts on blocks, winner in the middle and highest.
+  const order = [state.results[1], state.results[0], state.results[2]];
+  const heights = [64, 104, 44];
+  const labels = ['2nd', '1st', '3rd'];
+  order.forEach((racer, i) => {
+    if (!racer) return;
+    const x = width / 2 - 470 + i * 150;
+    const baseY = 402;
+    ctx.fillStyle = i === 1 ? '#c9184a' : '#3a2a5e';
+    roundRect(ctx, x - 62, baseY - heights[i], 124, heights[i], 8);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,246,232,0.5)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    text(ctx, labels[i], x, baseY - heights[i] / 2, 30, '#fff6e8');
+    drawKart(ctx, x, baseY - heights[i] - 4, i === 1 ? 150 : 126, racer, { crown: i === 1 });
+    text(ctx, racer.name, x, baseY + 24, 21, racer.isPlayer ? '#ffd23f' : '#fff6e8');
+  });
+}
+
+function drawResults(ctx, width, height, state, helpers) {
+  ctx.fillStyle = 'rgba(20,8,36,0.5)';
+  ctx.fillRect(0, 0, width, height);
+  const cupDone = state.cup && state.cup.done;
+  const cupWinner = cupDone && state.cup.standings && state.cup.standings[0] === state.racers[0].name;
+  outlinedText(ctx,
+    cupDone ? (cupWinner ? '🏆 CUP CHAMPION!' : '🏆 CUP FINAL STANDINGS')
+      : state.place === 1 ? '🏆 YOU WIN THE RACE!' : `FINISHED ${helpers.ordinal(state.place)}`,
+    width / 2, 62, 58, state.place === 1 || cupWinner ? '#ffd23f' : '#fff6e8');
+  if (state.cup) {
+    text(ctx, cupDone ? 'Three circuits done. Final points decide the trophy.'
+      : `Cup race ${state.cup.raceIndex + 1} of 3 done. Points so far on the right.`,
+    width / 2, 104, 22, '#ffe9c9');
+  }
+  drawPodium(ctx, width, state);
+  // Full table on the right: race order, times and cup points.
+  panel(ctx, width / 2 - 40, 128, 560, 392, 0.85);
+  text(ctx, state.cup ? 'RACE RESULT · CUP PTS' : 'RACE RESULT', width / 2 + 240, 152, 19, '#7ef0d4');
   state.results.forEach((racer, i) => {
-    const y = 168 + i * 47;
+    const y = 188 + i * 40;
     if (racer.isPlayer) {
       ctx.fillStyle = 'rgba(255,210,63,0.22)';
-      roundRect(ctx, width / 2 - 306, y - 21, 612, 42, 12);
+      roundRect(ctx, width / 2 - 20, y - 18, 520, 36, 10);
       ctx.fill();
     }
-    text(ctx, helpers.ordinal(i + 1), width / 2 - 268, y, 27, i === 0 ? '#ffd23f' : '#fff6e8', 'left');
+    text(ctx, helpers.ordinal(i + 1), width / 2 + 2, y, 24, i === 0 ? '#ffd23f' : '#fff6e8', 'left');
     ctx.fillStyle = racer.color;
-    ctx.beginPath(); ctx.arc(width / 2 - 168, y, 15, 0, Math.PI * 2); ctx.fill();
-    text(ctx, racer.name, width / 2 - 138, y, 27, '#fff6e8', 'left');
-    text(ctx, helpers.formatTime(racer.finishTime), width / 2 + 268, y, 27, '#7ef0d4', 'right');
+    ctx.beginPath(); ctx.arc(width / 2 + 78, y, 13, 0, Math.PI * 2); ctx.fill();
+    text(ctx, racer.name, width / 2 + 104, y, 24, '#fff6e8', 'left');
+    text(ctx, helpers.formatTime(racer.finishTime), width / 2 + 372, y, 23, '#7ef0d4', 'right');
+    if (state.cup) text(ctx, `${racer.cupPoints} pts`, width / 2 + 492, y, 23, '#ffd23f', 'right');
   });
   text(ctx, `Your laps: ${state.lapTimes.map(t => helpers.formatTime(t)).join('   ')}`,
-    width / 2, 528, 21, 'rgba(255,246,232,0.9)');
+    width / 2 + 240, 498, 20, 'rgba(255,246,232,0.9)');
   drawButtons(ctx, width, height, state);
 }
 
@@ -918,10 +1126,30 @@ function drawPaused(ctx, width, height, state) {
     width / 2, height - 40, 20, 'rgba(255,246,232,0.9)');
 }
 
+function drawRain(ctx, width, height, state) {
+  ctx.strokeStyle = 'rgba(190,230,255,0.4)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let i = 0; i < 110; i++) {
+    const x = ((i * 131 + state.time * 260) % (width + 80)) - 40;
+    const y = ((i * 89 + state.time * 980) % (height + 60)) - 30;
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - 7, y + 26);
+  }
+  ctx.stroke();
+  // Wet sheen down the middle of the harbour straight.
+  const sheen = ctx.createLinearGradient(0, height * 0.45, 0, height);
+  sheen.addColorStop(0, 'rgba(120,220,255,0)');
+  sheen.addColorStop(1, 'rgba(120,220,255,0.13)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, height * 0.45, width, height * 0.55);
+}
+
 export function drawFrame(ctx, width, height, state, helpers) {
   drawSky(ctx, width, height, state);
   drawRoad(ctx, width, height, state);
-  if (state.boostTimer > 0 || state.crownTimer > 0) {
+  if (state.track.choice.rain) drawRain(ctx, width, height, state);
+  if (state.boostTimer > 0 || state.crownTimer > 0 || state.speed > 11200) {
     ctx.strokeStyle = 'rgba(255,246,232,0.35)';
     ctx.lineWidth = 3;
     for (let i = 0; i < 14; i++) {
@@ -935,7 +1163,7 @@ export function drawFrame(ctx, width, height, state, helpers) {
     }
   }
   drawParticles(ctx, width, height, state);
-  drawPlayerKart(ctx, width, height, state);
+  if (state.mode !== 'menu' && state.mode !== 'finished') drawPlayerKart(ctx, width, height, state);
   if (state.mode === 'menu') drawMenu(ctx, width, height, state);
   else if (state.mode === 'finished') { drawHud(ctx, width, height, state, helpers); drawResults(ctx, width, height, state, helpers); }
   else if (state.mode === 'paused') { drawHud(ctx, width, height, state, helpers); drawPaused(ctx, width, height, state); }

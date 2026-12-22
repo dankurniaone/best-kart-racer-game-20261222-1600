@@ -45,19 +45,37 @@ export function buildTrack(choice) {
     }
   }
 
-  const tight = choice.id === 'dusk' ? 1.25 : 1;
-  addRoad(25, 25, 25, 0, 0); // start straight, grandstands either side
-  addRoad(30, 30, 30, 2.2 * tight, 8);
-  addRoad(30, 30, 30, -3.4 * tight, 14);
-  addRoad(25, 25, 25, 0, -10);
-  addRoad(35, 35, 35, 4.6 * tight, 18); // the long cayenne sweeper
-  addRoad(25, 25, 25, -2.0 * tight, -16);
-  addRoad(20, 20, 20, 0, 6);
-  addRoad(30, 30, 30, -5.2 * tight, 10); // hairpin by the lighthouse rocks
-  addRoad(30, 30, 30, 3.0 * tight, -18);
-  addRoad(25, 25, 25, 0, -4);
-  addRoad(35, 35, 35, -4.2 * tight, 12);
-  addRoad(30, 30, 30, 5.4 * tight, -8); // final kink before the gantry
+  // Each cup circuit drives differently, not just in different colours.
+  // Cayenne is fast and flowing, Dusk is tight, Lagoon Night strings
+  // harbour esses together and saves its hairpin for the last sector.
+  if (choice.id === 'lagoon') {
+    addRoad(25, 25, 25, 0, 0); // wet harbour straight
+    addRoad(26, 26, 26, -3.0, 4);
+    addRoad(26, 26, 26, 3.6, -4);
+    addRoad(22, 22, 22, 0, 2);
+    addRoad(34, 34, 34, 4.8, 10); // neon sweeper, shortcut apron outside
+    addRoad(24, 24, 24, -2.6, -8);
+    addRoad(28, 28, 28, 4.4, 6);
+    addRoad(28, 28, 28, -4.4, -6); // esses by the lamps
+    addRoad(24, 24, 24, 0, 0);
+    addRoad(30, 30, 30, -5.6, 8); // harbour hairpin
+    addRoad(30, 30, 30, 3.4, -10);
+    addRoad(26, 26, 26, -4.6, 2); // final kink under the gantry lights
+  } else {
+    const tight = choice.id === 'dusk' ? 1.25 : 1;
+    addRoad(25, 25, 25, 0, 0); // start straight, grandstands either side
+    addRoad(30, 30, 30, 2.2 * tight, 8);
+    addRoad(30, 30, 30, -3.4 * tight, 14);
+    addRoad(25, 25, 25, 0, -10);
+    addRoad(35, 35, 35, 4.6 * tight, 18); // the long cayenne sweeper
+    addRoad(25, 25, 25, -2.0 * tight, -16);
+    addRoad(20, 20, 20, 0, 6);
+    addRoad(30, 30, 30, -5.2 * tight, 10); // hairpin by the lighthouse rocks
+    addRoad(30, 30, 30, 3.0 * tight, -18);
+    addRoad(25, 25, 25, 0, -4);
+    addRoad(35, 35, 35, -4.2 * tight, 12);
+    addRoad(30, 30, 30, 5.4 * tight, -8); // final kink before the gantry
+  }
   // Close the loop flat so the last hill meets the first segment.
   const flat = 40;
   for (let n = 0; n < flat; n++) {
@@ -93,7 +111,11 @@ export function buildTrack(choice) {
   segments[cutStart - 2].sprites.push({ type: 'sign', offset: 1.7, scale: 1, text: 'CUT →', solid: false, width: 0.4 });
 
   // Scenery. Deterministic pattern so every visit looks the same.
-  const billboards = ['CAYENNE GP', 'CHILI BOOST', 'DRIFT!', 'PALM BAY', 'LAP 3?', 'GO GO GO'];
+  const billboards = choice.id === 'lagoon'
+    ? ['LAGOON GP', 'WET LINE', 'NEON BAY', 'COMET!', 'LAST LAP?', 'GO GO GO']
+    : choice.id === 'dusk'
+      ? ['DUSK LOOP', 'DRIFT!', 'VIOLET SKY', 'CHILI BOOST', 'LAP 3?', 'GO GO GO']
+      : ['CAYENNE GP', 'CHILI BOOST', 'DRIFT!', 'PALM BAY', 'LAP 3?', 'GO GO GO'];
   let board = 0;
   for (let i = 6; i < total; i++) {
     const seg = segments[i];

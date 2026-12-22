@@ -1,7 +1,7 @@
 // Sunset Cayenne Grand Prix: race logic, state machine and the main loop.
 // Rendering lives in render.js, the circuit in track.js, sound in audio.js.
 
-import { RACERS, ITEMS, TRACK_CHOICES, KART_PAINTS } from './config.js';
+import { RACERS, ITEMS, TRACK_CHOICES, DRIVERS, CUP_POINTS } from './config.js';
 import { buildTrack, SEGMENT_LENGTH } from './track.js';
 import { drawFrame, menuButtons } from './render.js';
 import { SoundBank } from './audio.js';
@@ -27,7 +27,11 @@ const state = {
   mode: 'menu', // menu | countdown | race | paused | finished
   time: 0,
   trackChoice: 0,
-  paintChoice: 0,
+  driverChoice: 0,
+  cup: null, // { raceIndex, points: {name: total}, done } while a cup runs
+  projectiles: [],
+  rocketArmed: false,
+  steerLean: 0,
   track: null,
   position: 0, // camera/player z along the circuit
   playerX: 0,
@@ -74,6 +78,41 @@ function pick(list) { return list[Math.floor(rand() * list.length)]; }
 
 function playerRacer() { return state.racers[0]; }
 
+function driverStats() {
+  const d = DRIVERS[state.driverChoice];
+  return {
+    topSpeed: MAX_SPEED * (0.94 + d.speed * 0.025),
+    accel: 3500 + d.accel * 420,
+    driftRate: 0.72 + d.drift * 0.16,
+    luck: d.luck,
+  };
+}
+
+// A cup is three races, one per circuit, points added after each finish.
+// Single races still work from the menu for a quick run.
+function startCup() {
+  state.cup = { raceIndex: 0, points: {}, done: false, scoredFor: -1, standings: [] };
+  state.trackChoice = 0;
+  startCountdown();
+}
+
+function nextCupRace() {
+  if (!state.cup) { startCountdown(); return; }
+  if (state.cup.raceIndex >= TRACK_CHOICES.length - 1) {
+    state.cup = null;
+    state.mode = 'menu';
+    setupRace();
+    return;
+  }
+  state.cup.raceIndex += 1;
+  state.trackChoice = state.cup.raceIndex;
+  startCountdown();
+}
+
+function cupStandings() {
+  return [...state.racers].sort((a, b) => b.cupPoints - a.cupPoints);
+}
+
 function progressOf(racer) {
   return (racer.lap - 1) * state.track.length + racer.z;
 }
@@ -96,17 +135,23 @@ function setupRace() {
   state.drift = { active: false, dir: 0, charge: 0 };
   state.particles = [];
   state.slicks = [];
+  state.projectiles = [];
+  state.rocketArmed = false;
   state.finishedAt = null;
   state.results = [];
   state.banner = '';
   state.message = '';
 
   // Player starts last on the grid, rivals staggered ahead in two columns.
+  const driver = DRIVERS[state.driverChoice];
   state.racers = RACERS.map((base, i) => {
-    const paint = i === 0 ? KART_PAINTS[state.paintChoice] : base;
+    const paint = i === 0 ? driver : base;
     return {
       ...base,
+      name: i === 0 ? driver.name : base.name,
+      crest: paint.crest || base.crest,
       color: paint.color, dark: paint.dark, helmet: paint.helmet,
+      cupPoints: state.cup ? (state.cup.points[i === 0 ? driver.name : base.name] || 0) : 0,
       isPlayer: i === 0,
       z: i === 0 ? 0 : 2700 + (7 - i) * 880,
       x: i === 0 ? 0.42 : (i % 2 === 0 ? -0.45 : 0.45),
@@ -183,12 +228,15 @@ function confetti(count = 130) {
 }
 
 function giveItem() {
-  // Comeback weighting: racers at the back draw stronger items.
-  const pool = state.place >= 6
-    ? ['crown', 'chili', 'chili', 'magnet', 'bubble']
+  // Comeback weighting: racers at the back draw stronger items, and a
+  // lucky driver (Pippa) bends every pool toward the strong end.
+  let pool = state.place >= 6
+    ? ['crown', 'comet', 'chili', 'chili', 'magnet', 'bubble']
     : state.place >= 3
-      ? ['chili', 'magnet', 'bubble', 'ink', 'chili']
+      ? ['comet', 'chili', 'magnet', 'bubble', 'ink', 'chili']
       : ['bubble', 'ink', 'chili', 'magnet'];
+  if (driverStats().luck >= 5) pool = pool.concat(['comet', 'chili']);
+  else if (driverStats().luck <= 2) pool = pool.concat(['ink', 'bubble']);
   state.itemRoulette = 0.7;
   state.pendingItem = pick(pool);
   sound.pickup();
@@ -228,11 +276,60 @@ function useItem() {
     state.boostTimer = Math.max(state.boostTimer, 1.1);
     sound.magnet();
     spawnParticles('spark', 30, 1.3);
+  } else if (item === 'comet') {
+    fireComet(playerRacer());
   } else if (item === 'ink') {
     state.slicks.push({ z: state.position - 500, x: state.playerX, lap: state.lap, age: 0 });
     say('Ink slick dropped');
     sound.drop();
   }
+}
+
+// The Comet Chaser is a real projectile: it leaves the kart, homes along
+// the road toward the next kart ahead, and spins that kart exactly once.
+// A bubble shield pops instead. Rivals fire it too, with a warning first.
+function fireComet(owner) {
+  const ownerProgress = progressOf(owner);
+  const target = state.racers
+    .filter(r => r !== owner && progressOf(r) > ownerProgress + 400)
+    .sort((a, b) => progressOf(a) - progressOf(b))[0];
+  if (!target) {
+    if (owner.isPlayer) { state.boostTimer = Math.max(state.boostTimer, 1.2); say('Comet fizzled into a boost!'); }
+    return;
+  }
+  state.projectiles.push({
+    owner, target,
+    progress: ownerProgress + 700,
+    x: owner.x,
+    speed: MAX_SPEED * 1.55,
+    age: 0,
+  });
+  if (owner.isPlayer) say(`Comet away, hunting ${target.name}!`);
+  if (target.isPlayer) { say(`Comet incoming from ${owner.name}!`); sound.warning(); }
+  sound.cometLaunch();
+}
+
+function updateProjectiles(dt) {
+  for (const shot of state.projectiles) {
+    shot.age += dt;
+    const targetProgress = progressOf(shot.target);
+    shot.progress += shot.speed * dt;
+    shot.x += (shot.target.x - shot.x) * Math.min(1, dt * 3.2);
+    if (Math.random() < 0.8) spawnParticles('spark', 1, 0.4);
+    if (shot.progress >= targetProgress - 300) {
+      shot.age = 99;
+      sound.cometHit();
+      spawnParticles('spark', 30, 1.5);
+      if (shot.target.isPlayer) {
+        spinPlayer(`${shot.owner.name}'s comet spun you once!`);
+      } else if (shot.target.spinTimer <= 0) {
+        shot.target.spinTimer = 1.25;
+        shot.target.speed *= 0.32;
+        say(`Comet hit ${shot.target.name}!`);
+      }
+    }
+  }
+  state.projectiles = state.projectiles.filter(s => s.age < 6);
 }
 
 function spinPlayer(cause) {
@@ -281,15 +378,17 @@ function readControls() {
 function updatePlayer(dt) {
   const controls = readControls();
   const seg = segmentAt(state.position);
+  const stats = driverStats();
   const speedPct = state.speed / MAX_SPEED;
   const boosting = state.boostTimer > 0 || state.crownTimer > 0;
-  const topSpeed = boosting ? MAX_SPEED * 1.32 : MAX_SPEED;
+  const topSpeed = boosting ? stats.topSpeed * 1.3 : stats.topSpeed;
+  state.steerLean += ((controls.steer * 0.14) - state.steerLean) * Math.min(1, dt * 7);
 
   if (state.spinTimer > 0) {
     state.spinTimer -= dt;
     state.speed = Math.max(900, state.speed - 5200 * dt);
   } else {
-    if (controls.accel) state.speed += (boosting ? 6200 : 4300) * dt;
+    if (controls.accel) state.speed += (boosting ? stats.accel + 1900 : stats.accel) * dt;
     else state.speed -= 2600 * dt;
     if (controls.brake) state.speed -= 7600 * dt;
   }
@@ -313,7 +412,7 @@ function updatePlayer(dt) {
       state.drift.active = false;
       state.drift.charge = 0;
     } else {
-      state.drift.charge = Math.min(2.2, state.drift.charge + dt);
+      state.drift.charge = Math.min(2.2, state.drift.charge + dt * stats.driftRate);
       if (Math.random() < 0.75) spawnParticles('smoke', 2, 0.8);
       if (state.drift.charge > 0.55 && Math.random() < 0.5) spawnParticles('spark', 2, 0.7);
     }
@@ -457,9 +556,13 @@ function updateRivals(dt) {
     if (rival.itemTimer <= 0) {
       rival.itemTimer = 6 + rand() * 8;
       const roll = rand();
-      if (roll < 0.4) rival.speed = Math.min(MAX_SPEED * 1.18, rival.speed + 2600);
-      else if (roll < 0.58 && gap > 0 && gap < 15000) {
+      if (roll < 0.34) rival.speed = Math.min(MAX_SPEED * 1.18, rival.speed + 2600);
+      else if (roll < 0.5 && gap > 0 && gap < 15000) {
         state.slicks.push({ z: rival.z - 600, x: rival.x, lap: rival.lap, age: 0, mine: false });
+      } else if (roll < 0.62 && gap < -2500 && gap > -34000 && rival.place >= 4) {
+        // A back-marker rival sends a comet up the road. You get a warning
+        // and a bubble shield still saves you, so it reads before it hits.
+        fireComet(rival);
       }
     }
     if (rival.z >= state.track.length) {
@@ -484,12 +587,21 @@ function finishRace() {
   }
   state.results = [...state.racers].sort((a, b) => a.finishTime - b.finishTime);
   state.place = state.results.findIndex(r => r.isPlayer) + 1;
+  if (state.cup && state.cup.scoredFor !== state.cup.raceIndex) {
+    state.cup.scoredFor = state.cup.raceIndex;
+    state.results.forEach((racer, i) => {
+      racer.cupPoints += CUP_POINTS[i] || 0;
+      state.cup.points[racer.name] = racer.cupPoints;
+    });
+    state.cup.done = state.cup.raceIndex >= TRACK_CHOICES.length - 1;
+    state.cup.standings = cupStandings().map(r => r.name);
+  }
   state.banner = state.place === 1 ? 'YOU WIN!' : `FINISHED ${ordinal(state.place)}`;
   confetti(state.place === 1 ? 170 : 70);
   sound.fanfare(state.place === 1);
   statusEl.textContent = `Finished ${ordinal(state.place)} in ${formatTime(state.raceTime)}.`;
   if (demoMode) {
-    document.title = `DEMO-DONE place=${state.place} time=${state.raceTime.toFixed(1)} laps=${state.lapTimes.map(t => t.toFixed(1)).join(',')}`;
+    document.title = `DEMO-DONE place=${state.place} time=${state.raceTime.toFixed(1)} laps=${state.lapTimes.map(t => t.toFixed(1)).join(',')} driver=${DRIVERS[state.driverChoice].name} track=${state.track.choice.id} projectiles=${state.projectiles.length}`;
     statusEl.textContent = document.title;
   }
 }
@@ -531,11 +643,25 @@ function update(dt) {
       state.countdownStep = step;
       sound.countBeep(step === 0);
     }
+    // Rocket start: get on the throttle as the last light falls, not
+    // before. Timing it right launches you off the grid.
+    const gridControls = readControls();
+    if (gridControls.accel && state.countdown <= 1.15 && state.countdown > 0.6) {
+      state.rocketArmed = true;
+    }
     if (state.countdown <= 0.6) {
       state.mode = 'race';
       state.banner = 'GO!';
       state.bannerTimer = 1.1;
-      say('Race! Grab a crate, drift the bends.', 2.6);
+      if (state.rocketArmed) {
+        state.boostTimer = Math.max(state.boostTimer, 1.6);
+        state.banner = 'ROCKET START!';
+        say('Perfect launch. Now hunt the pack.', 2.6);
+        sound.rocketStart();
+        spawnParticles('flame', 34, 1.3);
+      } else {
+        say('Race! Grab a crate, drift the bends.', 2.6);
+      }
     }
     return;
   }
@@ -553,16 +679,59 @@ function update(dt) {
     }
   }
   updatePlayer(dt);
-  if (state.mode === 'race') updateRivals(dt);
+  if (state.mode === 'race') { updateRivals(dt); updateProjectiles(dt); }
   updatePlaces();
   sound.engine(state.speed / MAX_SPEED, state.boostTimer > 0);
 }
 
 // Staged frames for screenshots: real game state, frozen at a good moment.
 function stageShot(kind) {
+  if (kind === 'cup' || kind === 'podium') {
+    state.trackChoice = 2;
+    state.cup = { raceIndex: 2, points: {}, done: kind === 'podium', scoredFor: 2, standings: [] };
+  }
   setupRace();
   state.frozen = true;
-  if (kind === 'grid') {
+  if (kind === 'menu') {
+    state.mode = 'menu';
+    state.driverChoice = 1;
+    setupRace();
+    state.mode = 'menu';
+  } else if (kind === 'cup') {
+    state.mode = 'race';
+    state.lap = 2; playerRacer().lap = 2;
+    state.position = state.track.length * 0.34;
+    state.playerX = -0.18;
+    state.speed = MAX_SPEED * 1.02;
+    state.boostTimer = 1.2;
+    state.raceTime = 31.4; state.lapStart = 15.2; state.bestLap = 15.8;
+    state.item = 'chili';
+    placeRivalsAround(2, 2);
+    syncPlayer();
+    const target = state.racers[2];
+    state.projectiles.push({
+      owner: playerRacer(), target,
+      progress: progressOf(playerRacer()) + 1500,
+      x: target.x * 0.6, speed: MAX_SPEED * 1.55, age: 0.4,
+    });
+    state.racers.forEach((r, i) => { r.cupPoints = [24, 27, 21, 14, 17, 9, 6, 11][i]; });
+    say('Comet away, hunting Pepper!', 9);
+  } else if (kind === 'podium') {
+    state.mode = 'finished';
+    state.lap = 3; playerRacer().lap = 3;
+    state.position = state.track.length - 2600;
+    state.playerX = 0.05;
+    state.speed = MAX_SPEED * 0.9;
+    state.raceTime = 47.6; state.lapStart = 31.8; state.bestLap = 15.8;
+    state.lapTimes = [16.1, 15.8, 15.7];
+    placeRivalsAround(0, 3);
+    syncPlayer();
+    state.results = [...state.racers];
+    state.results.forEach((r, i) => { r.finishTime = 47.6 + i * 1.7; r.cupPoints = [39, 36, 31, 24, 20, 15, 11, 8][i]; });
+    state.cup.standings = state.results.map(r => r.name);
+    confetti(140);
+    for (const p of state.particles) { p.y = Math.random() * 0.5; }
+  } else if (kind === 'grid') {
     state.mode = 'countdown';
     state.countdown = 2.4;
     state.countdownStep = 2;
@@ -608,9 +777,9 @@ function stageShot(kind) {
   }
   syncPlayer();
   updatePlaces();
-  if (kind === 'race') state.place = 3;
+  if (kind === 'race' || kind === 'cup') state.place = 3;
   if (kind === 'drift') state.place = 2;
-  if (kind === 'finish') state.place = 1;
+  if (kind === 'finish' || kind === 'podium') state.place = 1;
   if (kind === 'grid') state.place = 8;
 }
 
@@ -640,12 +809,14 @@ function handleMenuClick(x, y) {
   for (const b of buttons) {
     if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
       sound.unlock(); sound.click();
-      if (b.id === 'start') startCountdown();
+      if (b.id === 'cup') startCup();
+      if (b.id === 'start') { state.cup = null; startCountdown(); }
       if (b.id === 'track') { state.trackChoice = (state.trackChoice + 1) % TRACK_CHOICES.length; setupRace(); }
-      if (b.id === 'paint') { state.paintChoice = (state.paintChoice + 1) % KART_PAINTS.length; setupRace(); }
+      if (b.id === 'driver') { state.driverChoice = (state.driverChoice + 1) % DRIVERS.length; setupRace(); }
       if (b.id === 'help') state.showHelp = !state.showHelp;
-      if (b.id === 'again') startCountdown();
-      if (b.id === 'menu') { state.mode = 'menu'; setupRace(); }
+      if (b.id === 'next') nextCupRace();
+      if (b.id === 'again') { if (state.cup && state.cup.done) startCup(); else startCountdown(); }
+      if (b.id === 'menu') { state.cup = null; state.mode = 'menu'; setupRace(); }
       if (b.id === 'resume') state.mode = 'race';
       return;
     }
@@ -692,7 +863,8 @@ function frame(now) {
     else if (state.mode === 'paused') state.mode = 'race';
   }
   if (input.pressed('restart') && state.mode !== 'menu') startCountdown();
-  if (input.pressed('confirm') && (state.mode === 'menu' || state.mode === 'finished')) startCountdown();
+  if (input.pressed('confirm') && state.mode === 'menu') startCup();
+  else if (input.pressed('confirm') && state.mode === 'finished') nextCupRace();
   if (input.pressed('mute')) sound.toggleMute();
 
   if (!state.frozen && state.mode !== 'paused') {

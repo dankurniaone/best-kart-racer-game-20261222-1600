@@ -66,6 +66,10 @@ export class SoundBank {
   drop() { this.tone(300, 0.22, 'sine', 0.16, 90); }
   crown() { [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.22, 'triangle', 0.2, null, i * 0.09)); }
   spin() { this.tone(620, 0.55, 'sawtooth', 0.13, 140); this.noise(0.4, 0.14); }
+  cometLaunch() { this.tone(320, 0.55, 'sawtooth', 0.12, 1250); this.noise(0.45, 0.1); }
+  cometHit() { this.noise(0.35, 0.24); this.tone(150, 0.4, 'square', 0.16, 60); }
+  warning() { this.tone(980, 0.13, 'square', 0.14); this.tone(980, 0.13, 'square', 0.14, null, 0.18); }
+  rocketStart() { this.noise(0.7, 0.26); this.tone(180, 0.7, 'sawtooth', 0.13, 880); }
   thud() { this.tone(90, 0.18, 'sine', 0.3, 45); this.noise(0.12, 0.16); }
   lap() { this.tone(784, 0.16, 'triangle', 0.2); this.tone(1046, 0.24, 'triangle', 0.2, null, 0.13); }
   fanfare(won) {
