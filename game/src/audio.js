@@ -70,6 +70,7 @@ export class SoundBank {
   cometHit() { this.noise(0.35, 0.24); this.tone(150, 0.4, 'square', 0.16, 60); }
   warning() { this.tone(980, 0.13, 'square', 0.14); this.tone(980, 0.13, 'square', 0.14, null, 0.18); }
   rocketStart() { this.noise(0.7, 0.26); this.tone(180, 0.7, 'sawtooth', 0.13, 880); }
+  slingshot() { this.noise(0.65, 0.3); this.tone(300, 0.65, 'sawtooth', 0.12, 1500); this.tone(600, 0.5, 'triangle', 0.14, 1800, 0.05); }
   thud() { this.tone(90, 0.18, 'sine', 0.3, 45); this.noise(0.12, 0.16); }
   lap() { this.tone(784, 0.16, 'triangle', 0.2); this.tone(1046, 0.24, 'triangle', 0.2, null, 0.13); }
   fanfare(won) {

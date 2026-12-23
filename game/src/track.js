@@ -106,9 +106,16 @@ export function buildTrack(choice) {
   const cutEnd = Math.floor(total * 0.5);
   for (let i = cutStart; i < cutEnd; i++) {
     segments[i].shortcut = true;
-    if (i === cutStart + 4 || i === cutStart + 16) segments[i].boostPad = true;
+    if (i === cutStart + 4 || i === cutStart + 16 || i === cutStart + 42) segments[i].boostPad = true;
   }
-  segments[cutStart - 2].sprites.push({ type: 'sign', offset: 1.7, scale: 1, text: 'CUT →', solid: false, width: 0.4 });
+  // Golden arch over the apron entry, so the shortcut reads from a long
+  // way back, plus a roadside sign for anyone still deciding.
+  segments[cutStart].shortcutArch = true;
+  segments[cutStart - 3].sprites.push({ type: 'sign', offset: 2.05, scale: 1.35, text: 'SHORTCUT →', solid: false, width: 0.4 });
+  // A crate row inside the Cut: the wide line pays in items as well as pads.
+  for (const offset of [-0.62, 0, 1.42]) {
+    segments[cutStart + 6].boxes.push({ offset, taken: false, respawn: 0 });
+  }
 
   // Scenery. Deterministic pattern so every visit looks the same.
   const billboards = choice.id === 'lagoon'
@@ -163,5 +170,5 @@ export function buildTrack(choice) {
     p.ny = (p.y - minY) / Math.max(1, maxY - minY);
   }
 
-  return { segments, length, choice, minimap: points };
+  return { segments, length, choice, minimap: points, cutStart, cutEnd };
 }

@@ -337,21 +337,37 @@ function renderSegment(ctx, width, state, seg) {
   ctx.fillRect(0, p2.y, width, p1.y - p2.y);
 
   if (seg.shortcut) {
-    // Paved apron on the right: the Cayenne Cut.
+    // The Cayenne Cut: a golden-edged apron on the right of the sweeper.
+    // Gold paint on both edges and chevron pads say shortcut at a glance,
+    // even in a thumbnail.
     polygon(ctx,
       p1.x + p1.w, p1.y, p1.x + p1.w * 1.92, p1.y,
       p2.x + p2.w * 1.92, p2.y, p2.x + p2.w, p2.y,
-      seg.alt ? '#8a7f72' : '#7e7366');
+      seg.alt ? '#6e6257' : '#63584d');
     polygon(ctx,
-      p1.x + p1.w * 1.86, p1.y, p1.x + p1.w * 1.98, p1.y,
-      p2.x + p2.w * 1.98, p2.y, p2.x + p2.w * 1.86, p2.y, '#17c3b2');
+      p1.x + p1.w, p1.y, p1.x + p1.w * 1.09, p1.y,
+      p2.x + p2.w * 1.09, p2.y, p2.x + p2.w, p2.y, '#ffd23f');
+    polygon(ctx,
+      p1.x + p1.w * 1.83, p1.y, p1.x + p1.w * 1.94, p1.y,
+      p2.x + p2.w * 1.94, p2.y, p2.x + p2.w * 1.83, p2.y, '#ffd23f');
     if (seg.boostPad) {
-      ctx.fillStyle = '#ffd23f';
-      const cx1 = p1.x + p1.w * 1.42;
-      const cx2 = p2.x + p2.w * 1.42;
-      polygon(ctx, cx1 - p1.w * 0.3, p1.y, cx1, p1.y - (p1.y - p2.y) * 0.55, cx1 + p1.w * 0.3, p1.y, cx1, p1.y - (p1.y - p2.y) * 0.18, '#ffd23f');
-      ctx.fillStyle = 'rgba(255,210,63,0.0)';
-      void cx2;
+      // Triple chevrons across the apron, pointing up the road.
+      const depth = Math.max(2, p1.y - p2.y);
+      for (let c = 0; c < 3; c++) {
+        const t = c / 3;
+        const cy = p1.y - depth * (0.15 + t * 0.62);
+        const cx = p1.x + p1.w * 1.46;
+        const half = p1.w * (0.34 - t * 0.05);
+        const rise = depth * 0.34 + p1.w * 0.05;
+        ctx.strokeStyle = c === 1 ? '#fff6e8' : '#ffd23f';
+        ctx.lineWidth = Math.max(1.5, p1.w * 0.055);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx - half, cy);
+        ctx.lineTo(cx, cy - rise);
+        ctx.lineTo(cx + half, cy);
+        ctx.stroke();
+      }
     }
   }
 
@@ -434,13 +450,14 @@ function drawSegmentObjects(ctx, width, height, state, seg) {
   for (const box of seg.boxes) {
     if (box.taken) continue;
     const pos = spriteScreen(seg, box.offset, width);
-    const size = pos.scale * width / 2 * 560;
+    const size = pos.scale * width / 2 * 440;
     if (size < 4) continue;
     const bob = Math.sin(state.time * 3.2 + seg.index) * size * 0.08;
     drawItemCrate(ctx, pos.x, pos.y - size * 0.75 + bob, size, state.time);
   }
 
   if (seg.gantry) drawGantry(ctx, width, state, seg);
+  if (seg.shortcutArch) drawShortcutArch(ctx, width, state, seg);
 
   for (const slick of state.slicks) {
     const segIndex = Math.floor(((slick.z % state.track.length) + state.track.length) % state.track.length / SEGMENT_LENGTH);
@@ -479,10 +496,27 @@ function drawItemCrate(ctx, cx, cy, size, time) {
   ctx.lineWidth = Math.max(1.5, s * 0.055);
   ctx.strokeStyle = '#7a3b06';
   ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,0.5)';
-  roundRect(ctx, -s / 2 + s * 0.08, -s / 2 + s * 0.07, s * 0.84, s * 0.3, s * 0.12);
+  // Lid band and corner bolts, so it reads as a crate and not a flat square.
+  ctx.fillStyle = 'rgba(122,59,6,0.85)';
+  ctx.fillRect(-s / 2, -s * 0.34, s, s * 0.13);
+  ctx.fillStyle = '#fff3d6';
+  for (const bx of [-0.38, 0.38]) {
+    for (const by of [-0.38, 0.38]) {
+      ctx.beginPath(); ctx.arc(s * bx, s * by, Math.max(1.2, s * 0.045), 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  roundRect(ctx, -s / 2 + s * 0.08, -s / 2 + s * 0.05, s * 0.84, s * 0.2, s * 0.1);
   ctx.fill();
-  text(ctx, '?', 0, s * 0.04, s * 0.72, '#5c2d05');
+  // White diamond behind the question mark, the item-crate tell.
+  ctx.fillStyle = 'rgba(255,246,232,0.92)';
+  ctx.beginPath();
+  ctx.moveTo(0, -s * 0.16);
+  ctx.lineTo(s * 0.27, s * 0.14);
+  ctx.lineTo(0, s * 0.44);
+  ctx.lineTo(-s * 0.27, s * 0.14);
+  ctx.closePath(); ctx.fill();
+  text(ctx, '?', 0, s * 0.15, s * 0.44, '#c9184a');
   ctx.restore();
 }
 
@@ -514,6 +548,54 @@ function drawGantry(ctx, width, state, seg) {
     const label = state.track.choice.id === 'lagoon' ? 'LAGOON NIGHT GP'
       : state.track.choice.id === 'dusk' ? 'PALM DUSK LOOP' : 'SUNSET CAYENNE GP';
     text(ctx, label, (x0 + x1) / 2, bannerY + bannerH / 2, Math.min(34, bandH * 0.62), '#fff6e8');
+  }
+}
+
+// Golden arch over the shortcut apron entry. The beam carries the word
+// SHORTCUT and down-chevrons, so the wide line advertises itself long
+// before you reach the split.
+function drawShortcutArch(ctx, width, state, seg) {
+  const left = spriteScreen(seg, 1.02, width);
+  const right = spriteScreen(seg, 1.9, width);
+  const scale = seg.p1.screen.scale;
+  const postH = scale * width / 2 * 1450;
+  if (postH < 20) return;
+  const beamH = Math.max(10, postH * 0.24);
+  const topY = left.y - postH;
+  // Glow pass, then posts and beam.
+  ctx.fillStyle = 'rgba(255,210,63,0.28)';
+  ctx.fillRect(left.x - postH * 0.07, topY - beamH * 0.25, right.x - left.x + postH * 0.14, beamH * 1.5);
+  const gold = ctx.createLinearGradient(0, topY, 0, topY + beamH);
+  gold.addColorStop(0, '#ffe066');
+  gold.addColorStop(0.55, '#ffb703');
+  gold.addColorStop(1, '#e07b00');
+  ctx.fillStyle = gold;
+  ctx.fillRect(left.x - postH * 0.035, topY, postH * 0.07, postH);
+  ctx.fillRect(right.x - postH * 0.035, topY, postH * 0.07, postH);
+  roundRect(ctx, left.x - postH * 0.06, topY, right.x - left.x + postH * 0.12, beamH, beamH * 0.3);
+  ctx.fill();
+  ctx.lineWidth = Math.max(1.5, postH * 0.016);
+  ctx.strokeStyle = '#7a3b06';
+  ctx.stroke();
+  const beamW = right.x - left.x;
+  if (beamW > 64) {
+    text(ctx, 'SHORTCUT', (left.x + right.x) / 2, topY + beamH / 2,
+      Math.min(beamH * 0.72, beamW * 0.13), '#5c2d05');
+  }
+  // Chevrons hanging under the beam, pulsing toward the apron.
+  const pulse = 0.65 + Math.sin(state.time * 6) * 0.35;
+  ctx.strokeStyle = `rgba(255,210,63,${pulse})`;
+  ctx.lineWidth = Math.max(2, postH * 0.035);
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 3; i++) {
+    const cx = left.x + beamW * (0.28 + i * 0.22);
+    const cy = topY + beamH + postH * 0.05;
+    const half = beamW * 0.07;
+    ctx.beginPath();
+    ctx.moveTo(cx - half, cy);
+    ctx.lineTo(cx, cy + postH * 0.09);
+    ctx.lineTo(cx + half, cy);
+    ctx.stroke();
   }
 }
 
@@ -618,13 +700,13 @@ function drawSign(ctx, x, y, w, label) {
   const h = w * 0.42;
   ctx.fillStyle = '#3a3a4a';
   ctx.fillRect(x - w * 0.03, y - h * 0.6, w * 0.06, h * 0.6);
-  ctx.fillStyle = '#17c3b2';
+  ctx.fillStyle = '#ffb703';
   roundRect(ctx, x - w / 2, y - h * 1.6, w, h, w * 0.06);
   ctx.fill();
   ctx.lineWidth = Math.max(1.5, w * 0.025);
-  ctx.strokeStyle = '#063f39';
+  ctx.strokeStyle = '#7a3b06';
   ctx.stroke();
-  if (w > 44) text(ctx, label, x, y - h * 1.1, w * 0.3, '#063f39');
+  if (w > 44) text(ctx, label, x, y - h * 1.1, Math.min(w * 0.3, w * 1.5 / label.length), '#5c2d05');
 }
 
 function drawTireStack(ctx, x, y, w) {
@@ -683,9 +765,9 @@ function drawCrest(ctx, w, h, racer) {
   ctx.lineWidth = Math.max(1.2, w * 0.014);
   if (racer.crest === 'flame') {
     ctx.beginPath();
-    ctx.moveTo(-w * 0.055, top + h * 0.08);
-    ctx.quadraticCurveTo(-w * 0.075, top - h * 0.06, w * 0.01, top - h * 0.15);
-    ctx.quadraticCurveTo(w * 0.075, top - h * 0.04, w * 0.055, top + h * 0.08);
+    ctx.moveTo(-w * 0.045, top + h * 0.07);
+    ctx.quadraticCurveTo(-w * 0.06, top - h * 0.03, w * 0.008, top - h * 0.1);
+    ctx.quadraticCurveTo(w * 0.06, top - h * 0.02, w * 0.045, top + h * 0.07);
     ctx.closePath(); ctx.fill(); ctx.stroke();
   } else if (racer.crest === 'horns') {
     for (const side of [-1, 1]) {
@@ -750,17 +832,46 @@ export function drawKart(ctx, cx, groundY, w, racer, opts = {}) {
   // Boost flames: white core, orange body, red tip. Tier 3 burns violet.
   if (opts.flames) {
     for (const fx of [-0.2, 0.2]) {
-      const flicker = 0.8 + Math.random() * 0.6;
-      const grad = ctx.createLinearGradient(0, -h * 0.16, 0, h * 0.44 * flicker);
+      const flicker = 0.8 + Math.random() * 0.5;
+      const grad = ctx.createLinearGradient(0, -h * 0.16, 0, h * 0.34 * flicker);
       grad.addColorStop(0, '#ffffff');
       grad.addColorStop(0.3, opts.flameColor || '#ffd23f');
-      grad.addColorStop(0.65, '#ff7a1a');
-      grad.addColorStop(1, 'rgba(230,59,59,0)');
+      grad.addColorStop(0.65, opts.flameMid || '#ff7a1a');
+      grad.addColorStop(1, opts.flameMid ? 'rgba(23,195,178,0)' : 'rgba(230,59,59,0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.moveTo(w * fx - w * 0.11, -h * 0.14);
-      ctx.quadraticCurveTo(w * fx - w * 0.07, h * 0.2 * flicker, w * fx, h * 0.58 * flicker);
-      ctx.quadraticCurveTo(w * fx + w * 0.07, h * 0.2 * flicker, w * fx + w * 0.11, -h * 0.14);
+      ctx.moveTo(w * fx - w * 0.09, -h * 0.14);
+      ctx.quadraticCurveTo(w * fx - w * 0.045, h * 0.14 * flicker, w * fx, h * 0.42 * flicker);
+      ctx.quadraticCurveTo(w * fx + w * 0.045, h * 0.14 * flicker, w * fx + w * 0.09, -h * 0.14);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+  // Drift feel: tire smoke boiling off the rear pair and flame jets from
+  // the exhausts, coloured by the boost tier being charged. Blue, orange,
+  // violet, the same colours the drift bar uses.
+  if (opts.drifting) {
+    const tierCols = ['#c9d4e8', '#4cc9f0', '#ff9a3d', '#c77dff'];
+    const tier = Math.max(0, Math.min(3, opts.driftTier || 0));
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const puff = 0.5 + Math.random() * 0.7;
+        ctx.fillStyle = `rgba(238,234,246,${0.34 - i * 0.08})`;
+        ctx.beginPath();
+        ctx.ellipse(side * w * (0.46 + i * 0.07), -h * 0.02 + i * h * 0.05,
+          w * 0.13 * puff + i * w * 0.05, h * 0.07 * puff + i * h * 0.03, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const flicker = 0.75 + Math.random() * 0.55;
+      const jetLen = h * (0.3 + tier * 0.14) * flicker;
+      const jet = ctx.createLinearGradient(0, -h * 0.12, 0, -h * 0.12 + jetLen);
+      jet.addColorStop(0, '#ffffff');
+      jet.addColorStop(0.35, tierCols[tier]);
+      jet.addColorStop(1, 'rgba(255,122,26,0)');
+      ctx.fillStyle = jet;
+      ctx.beginPath();
+      ctx.moveTo(side * w * 0.2 - w * 0.075, -h * 0.12);
+      ctx.quadraticCurveTo(side * w * 0.2 - w * 0.04, -h * 0.12 + jetLen * 0.6, side * w * 0.2, -h * 0.12 + jetLen);
+      ctx.quadraticCurveTo(side * w * 0.2 + w * 0.04, -h * 0.12 + jetLen * 0.6, side * w * 0.2 + w * 0.075, -h * 0.12);
       ctx.closePath(); ctx.fill();
     }
   }
@@ -976,7 +1087,7 @@ function drawRivals(ctx, width, height, state, baseIndex) {
       time: state.time,
     });
     ctx.restore();
-    if (kartW > 54 && dz > 0) {
+    if (kartW > 80 && dz > 0) {
       outlinedText(ctx, racer.name, pos.x, pos.y - kartW * 1.02, Math.min(21, kartW * 0.2), '#fff6e8');
     }
     void baseIndex; void height;
@@ -992,14 +1103,106 @@ function drawPlayerKart(ctx, width, height, state) {
   if (state.drift.active) tilt = state.drift.dir * 0.19;
   if (state.spinTimer > 0) tilt = Math.sin(state.time * 20) * 0.65;
   const tier = state.driftTier || 0;
-  drawKart(ctx, width / 2 + shakeX, height - 38 - bounce + shakeY, 262, racer, {
+  const slinging = state.slingshotTimer > 0;
+  // The kart swells a touch during a slingshot launch. Cheap FOV kick.
+  const kartW = 262 * (slinging ? 1.07 : 1);
+  const driftTierNow = state.drift.active
+    ? (state.drift.charge >= 1.9 ? 3 : state.drift.charge >= 1.15 ? 2 : state.drift.charge >= 0.55 ? 1 : 0)
+    : tier;
+  drawKart(ctx, width / 2 + shakeX, height - 56 - bounce + shakeY, kartW, racer, {
     tilt,
     flames: state.boostTimer > 0 || state.crownTimer > 0,
-    flameColor: tier >= 3 ? '#c77dff' : tier >= 2 ? '#ff9a3d' : '#4cc9f0',
+    flameColor: slinging ? '#7ef0d4' : tier >= 3 ? '#c77dff' : tier >= 2 ? '#ff9a3d' : '#4cc9f0',
+    flameMid: slinging ? '#22b8cf' : null,
+    drifting: state.drift.active,
+    driftTier: driftTierNow,
     shield: state.shieldTimer > 0,
     crown: state.crownTimer > 0,
     time: state.time,
   });
+}
+
+// Wind rings streaming from your kart into the rival ahead while the
+// slingshot draft charges. Rings shrink as they travel, so the tow reads
+// as air being pulled past you toward the kart in front.
+function drawDraftRings(ctx, width, height, state) {
+  const draft = state.draft;
+  if (!draft || !draft.active || !draft.target || state.mode !== 'race') return;
+  if (draft.charge < 0.06 && state.slingshotTimer <= 0) return;
+  const total = state.track.segments.length;
+  const target = draft.target;
+  const seg = state.track.segments[Math.floor(target.z / SEGMENT_LENGTH) % total];
+  if (!seg.p1 || !seg.visible) return;
+  const pos = spriteScreen(seg, target.x, width);
+  const kartW = pos.scale * width / 2 * 880;
+  const fromX = width / 2;
+  const fromY = height - 222;
+  const toX = pos.x;
+  const toY = pos.y - kartW * 0.42;
+  const strength = state.slingshotTimer > 0 ? 1 : 0.35 + draft.charge * 0.65;
+  // Converging wind streaks either side of the ring stream.
+  ctx.lineCap = 'round';
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      const t0 = ((i / 3 + state.time * 1.4) % 1);
+      const t1 = Math.min(1, t0 + 0.22);
+      const spread = (1 - t0) * 92 + 24;
+      ctx.strokeStyle = `rgba(126,240,212,${0.38 * strength * (1 - t0)})`;
+      ctx.lineWidth = 3 - t0 * 1.8;
+      ctx.beginPath();
+      ctx.moveTo(fromX + side * spread, fromY + (toY - fromY) * t0 + i * 14 - 14);
+      ctx.lineTo(fromX + (toX - fromX) * t1 + side * ((1 - t1) * 92 + 24),
+        fromY + (toY - fromY) * t1 + i * 14 - 14);
+      ctx.stroke();
+    }
+  }
+  for (let i = 0; i < 4; i++) {
+    const t = (i / 4 + state.time * 0.7) % 1;
+    const cx = fromX + (toX - fromX) * t;
+    const cy = fromY + (toY - fromY) * t;
+    const rx = 96 * (1 - t) + Math.max(18, kartW * 0.5) * t;
+    const gold = draft.charge >= 0.98 || state.slingshotTimer > 0;
+    ctx.strokeStyle = gold
+      ? `rgba(255,210,63,${0.75 * strength * (1 - t * 0.4)})`
+      : `rgba(126,240,212,${0.7 * strength * (1 - t * 0.4)})`;
+    ctx.lineWidth = 4.5 - t * 2.4;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, rx * 0.26, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
+// Speed lines at the frame edges. A slingshot launch gets the full set,
+// cyan-tinted, so the FOV kick lands even in a still frame.
+function drawSpeedLines(ctx, width, height, state) {
+  if (state.mode !== 'race') return;
+  const slinging = state.slingshotTimer > 0;
+  const intensity = slinging ? 1 : state.boostTimer > 0 || state.crownTimer > 0 ? 0.65
+    : state.speed > 11200 ? 0.35 : 0;
+  if (!intensity) return;
+  const cx = width / 2;
+  const cy = height * 0.46;
+  ctx.lineCap = 'round';
+  const lines = Math.round(8 + intensity * 13);
+  for (let i = 0; i < lines; i++) {
+    const seed = i * 137.5 + Math.floor(state.time * 18) * 61.7;
+    const angle = (seed % 360) * Math.PI / 180;
+    const r0 = height * (0.36 + ((seed * 7) % 34) / 100);
+    const len = (46 + intensity * 90) * (0.6 + ((seed * 13) % 50) / 100);
+    const x0 = cx + Math.cos(angle) * r0 * 1.45;
+    const y0 = cy + Math.sin(angle) * r0;
+    if (x0 < -40 || x0 > width + 40 || y0 < -30 || y0 > height + 30) continue;
+    const x1 = x0 + Math.cos(angle) * len * 1.5;
+    const y1 = y0 + Math.sin(angle) * len;
+    ctx.strokeStyle = slinging
+      ? `rgba(126,240,212,${0.4 * intensity})`
+      : `rgba(255,246,232,${0.3 * intensity})`;
+    ctx.lineWidth = 2 + intensity * 2.4;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+  }
 }
 
 function drawParticles(ctx, width, height, state) {
@@ -1059,6 +1262,23 @@ function drawMinimap(ctx, x, y, w, h, state) {
   ctx.strokeStyle = 'rgba(24,12,40,0.8)';
   ctx.lineWidth = 1.6;
   ctx.stroke();
+  // The shortcut stretch in gold, start line as a white tick.
+  const cutPts = pts.filter(p => p.index >= (state.track.cutStart || 0) && p.index <= (state.track.cutEnd || 0));
+  if (cutPts.length > 1) {
+    ctx.strokeStyle = '#ffd23f';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    cutPts.forEach((p, i) => {
+      const px = x + 16 + p.nx * (w - 32);
+      const py = y + 14 + p.ny * (h - 28);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(x + 16 + pts[0].nx * (w - 32), y + 14 + pts[0].ny * (h - 28), 3.5, 0, Math.PI * 2);
+  ctx.fill();
   for (const racer of [...state.racers].reverse()) {
     const frac = racer.z / state.track.length;
     const idx = Math.min(pts.length - 1, Math.floor(frac * pts.length));
@@ -1096,6 +1316,41 @@ function drawPositionsTower(ctx, state) {
     ctx.beginPath(); ctx.arc(66, y, 8, 0, Math.PI * 2); ctx.fill();
     text(ctx, racer.name, 82, y, 17, racer.isPlayer ? '#ffd23f' : '#fff6e8', 'left');
   });
+}
+
+// Slingshot draft meter: who you are drafting, how full the charge is,
+// and a gold SLINGSHOT callout the moment it launches.
+function drawDraftMeter(ctx, width, height, state) {
+  if (state.mode !== 'race') return;
+  const draft = state.draft || { charge: 0 };
+  const slinging = state.slingshotTimer > 0;
+  if (!slinging && draft.charge < 0.04) return;
+  const y = state.drift.active ? height - 288 : height - 242;
+  const frac = slinging ? 1 : Math.min(1, draft.charge);
+  panel(ctx, width / 2 - 190, y, 380, 48, 0.8);
+  const label = slinging
+    ? 'SLINGSHOT!'
+    : `SLINGSHOT DRAFT · ${draft.target ? draft.target.name : ''} · ${Math.round(frac * 100)}%`;
+  text(ctx, label, width / 2, y + 15, slinging ? 24 : 19, slinging || frac > 0.85 ? '#ffd23f' : '#7ef0d4');
+  ctx.fillStyle = 'rgba(255,246,232,0.25)';
+  roundRect(ctx, width / 2 - 160, y + 29, 320, 12, 6); ctx.fill();
+  const grad = ctx.createLinearGradient(width / 2 - 160, 0, width / 2 + 160, 0);
+  grad.addColorStop(0, '#17c3b2');
+  grad.addColorStop(0.7, '#7ef0d4');
+  grad.addColorStop(1, '#ffd23f');
+  ctx.fillStyle = grad;
+  if (frac > 0.01) { roundRect(ctx, width / 2 - 160, y + 29, 320 * frac, 12, 6); ctx.fill(); }
+  // Chevron ticks along the bar, pointing at the launch.
+  ctx.strokeStyle = 'rgba(24,12,40,0.75)';
+  ctx.lineWidth = 2.4;
+  for (let i = 1; i <= 3; i++) {
+    const cx = width / 2 - 160 + 320 * (i / 4);
+    ctx.beginPath();
+    ctx.moveTo(cx - 5, y + 31);
+    ctx.lineTo(cx + 3, y + 35);
+    ctx.lineTo(cx - 5, y + 39);
+    ctx.stroke();
+  }
 }
 
 function drawHud(ctx, width, height, state, helpers) {
@@ -1167,9 +1422,7 @@ function drawHud(ctx, width, height, state, helpers) {
     }
   }
 
-  if (state.slipstream > 0.25 && state.mode === 'race') {
-    outlinedText(ctx, 'SLIPSTREAM!', width / 2, height - 252, 30, '#7ef0d4');
-  }
+  drawDraftMeter(ctx, width, height, state);
 
   if (state.message && state.messageTimer > 0 && !state.banner) {
     ctx.font = '800 25px "Trebuchet MS", Arial, sans-serif';
@@ -1259,7 +1512,7 @@ function drawMenu(ctx, width, height, state) {
   text(ctx, 'Arrows or WASD drive · Shift drifts · Space uses item · P pauses · M mutes',
     width / 2, height - 16, 18, 'rgba(255,246,232,0.9)');
   if (state.showHelp) {
-    panel(ctx, width / 2 - 470, 104, 940, 348, 0.92);
+    panel(ctx, width / 2 - 470, 96, 940, 404, 0.92);
     outlinedText(ctx, 'HOW TO PLAY', width / 2, 140, 40, '#ffd23f');
     const lines = [
       'Cup: three circuits, 3 laps each, points for every place. Most points lifts the trophy.',
@@ -1269,8 +1522,10 @@ function drawMenu(ctx, width, height, state) {
       'Gold crates give an item. Space uses it. Back markers draw better items.',
       'The Comet Chaser homes in on the kart ahead and spins it once.',
       'Rivals fire comets too. You get a warning, and a bubble shield pops instead.',
-      'Sand slows you down. The teal shortcut apron on each sweeper does not,',
-      'and its boost pads reward anyone brave enough to run wide.',
+      'Slingshot draft: tuck in behind a rival to charge the meter,',
+      'then the launch throws you past. Rivals draft you back.',
+      'Sand slows you down. The golden SHORTCUT arch on each sweeper does not,',
+      'and its chevron boost pads reward anyone brave enough to run wide.',
     ];
     lines.forEach((line, i) => text(ctx, line, width / 2, 186 + i * 29, 21, '#fff6e8'));
   }
@@ -1365,20 +1620,9 @@ function drawRain(ctx, width, height, state) {
 export function drawFrame(ctx, width, height, state, helpers) {
   drawSky(ctx, width, height, state);
   drawRoad(ctx, width, height, state);
+  drawDraftRings(ctx, width, height, state);
   if (state.track.choice.rain) drawRain(ctx, width, height, state);
-  if (state.mode === 'race' && (state.boostTimer > 0 || state.crownTimer > 0 || state.speed > 11200)) {
-    ctx.strokeStyle = 'rgba(255,246,232,0.22)';
-    ctx.lineWidth = 3;
-    for (let i = 0; i < 14; i++) {
-      const side = i % 2 ? 1 : -1;
-      const y = ((i * 173 + state.time * 900) % height);
-      const x = side < 0 ? 30 + (i * 37) % 150 : width - 30 - (i * 41) % 150;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x - side * 26, y + 74);
-      ctx.stroke();
-    }
-  }
+  drawSpeedLines(ctx, width, height, state);
   drawParticles(ctx, width, height, state);
   if (state.mode !== 'finished' && state.mode !== 'menu') drawPlayerKart(ctx, width, height, state);
   // Soft vignette pulls the eye to the road.

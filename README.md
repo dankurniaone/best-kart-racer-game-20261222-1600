@@ -1,10 +1,10 @@
 # Sunset Cayenne Grand Prix
 
-[![make.fun](https://make.fun/badge/best-kart-racer-game-20261222-1600.svg)](https://make.fun/c/best-kart-racer-game-20261222-1600)
-[![rank](https://make.fun/badge/best-kart-racer-game-20261222-1600/dankurniaone/best-kart-racer-game-20261222-1600/rank.svg)](https://make.fun/c/best-kart-racer-game-20261222-1600)
-[![reward](https://make.fun/badge/best-kart-racer-game-20261222-1600/dankurniaone/best-kart-racer-game-20261222-1600/reward.svg)](https://make.fun/c/best-kart-racer-game-20261222-1600)
+[![make.fun](https://make.fun/badge/best-kart-racer-game-20261222-1600.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600)
+[![rank](https://make.fun/badge/best-kart-racer-game-20261222-1600/dankurniaone/best-kart-racer-game-20261222-1600/rank.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600)
+[![reward](https://make.fun/badge/best-kart-racer-game-20261222-1600/dankurniaone/best-kart-racer-game-20261222-1600/reward.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600)
 
-A kart racer for the make.fun bounty [Make the best kart racer game](https://make.fun/c/best-kart-racer-game-20261222-1600). Pick a driver, then race a three-circuit cup against seven rivals under balloons, bunting and a low sun. You start last in every race. Points from all three races decide who lifts the trophy.
+A kart racer for the make.fun bounty [Make the best kart racer game](https://make.fun/bounty/best-kart-racer-game-20261222-1600). Pick a driver, then race a three-circuit cup against seven rivals under balloons, bunting and a low sun. You start last in every race. Points from all three races decide who lifts the trophy.
 
 ## Play
 
@@ -34,9 +34,10 @@ No build step and no network. Every file the game loads sits under `game/`.
 - Six items: chili boost, bubble shield, magnet yank, ink slick, comet crown and the Comet Chaser, which homes in on the kart ahead and spins it once. Rivals fire comets too, with a warning first.
 - A rocket start if you get on the throttle as the last light falls.
 - Three drift boost tiers, blue, orange and violet. Hold the drift longer for a bigger shove, and watch the bar tell you what letting go pays.
-- Position callouts when you pass someone or lose a place, slipstream towing, sand slowdown, kart contact and scenery clips.
+- A slingshot draft for comebacks. Tuck in close behind a rival and wind rings stream between the karts while a meter charges. Closer and better lined up charges faster, and leaving the tow lets the charge drain. A full meter launches you past with cyan flames and speed lines. Rivals draft each other and draft you back, and you get a warning when one launches behind you.
+- Position callouts when you pass someone or lose a place, sand slowdown, kart contact and scenery clips. Drift smoke and flame jets change colour with the boost tier you are charging, so the kart tells you how the drift is going.
 - A festival trackside: balloons and birds over the sunset circuits, a lighthouse on the ridge, tire stacks on corner exits, cones, bunting over the grid and grandstands full of crowd dots. Lagoon Night adds rain, neon signs and a lighthouse beam.
-- A shortcut apron outside each long sweeper, with boost pads. It runs wide, so a clean drift can beat it.
+- A shortcut apron outside each long sweeper, marked by a golden SHORTCUT arch and a roadside sign. Gold edges, chevron boost pads and a crate row run down the apron, and the minimap paints that stretch gold. It runs wide, so a clean drift on the road can still beat it.
 - Live positions tower, lap counter, race clock, best lap, minimap, speedometer, cup points and a podium with the full results table.
 - Sound made with WebAudio. No audio files.
 

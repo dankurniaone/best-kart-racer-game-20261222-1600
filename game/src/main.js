@@ -49,6 +49,10 @@ const state = {
   crownTimer: 0,
   spinTimer: 0,
   drift: { active: false, dir: 0, charge: 0 },
+  // Slingshot draft: sit in a rival's slipstream to charge, full charge
+  // launches you past them. charge 0..1, target is the kart ahead.
+  draft: { charge: 0, target: null, active: false, cooldown: 0, warned: false },
+  slingshotTimer: 0,
   countdown: 0,
   countdownStep: -1,
   message: '',
@@ -133,6 +137,9 @@ function setupRace() {
   state.crownTimer = 0;
   state.spinTimer = 0;
   state.drift = { active: false, dir: 0, charge: 0 };
+  state.draft = { charge: 0, target: null, active: false, cooldown: 0, warned: false };
+  state.slingshotTimer = 0;
+  state.slipstream = 0;
   state.particles = [];
   state.slicks = [];
   state.projectiles = [];
@@ -162,6 +169,8 @@ function setupRace() {
       spinTimer: 0,
       boostTimer: 0,
       shieldTimer: 0,
+      draftCharge: 0,
+      draftCooldown: 0,
       finishTime: null,
       itemTimer: 4 + rand() * 7,
     };
@@ -357,15 +366,135 @@ function spinPlayer(cause) {
   state.speed *= 0.32;
   state.drift.active = false;
   state.drift.charge = 0;
+  state.draft.charge = 0;
+  state.draft.active = false;
+  state.slingshotTimer = 0;
   say(cause);
   sound.spin();
   spawnParticles('smoke', 24, 1.5);
 }
 
+// Slingshot draft, the comeback mechanic. Tuck in close behind a rival,
+// lined up with their kart, and the slipstream charges a meter. Closer
+// and better lined up charges faster. Leave the tow and the charge bleeds
+// away, so you have to commit to the kart ahead. A full meter launches
+// you: a hard boost with speed lines, built to swing out and pass. The
+// cooldown stops chained launches down a whole pack.
+function launchSlingshot(target) {
+  state.draft.charge = 0;
+  state.draft.active = false;
+  state.draft.warned = false;
+  state.draft.cooldown = 2.4;
+  state.slingshotTimer = 1.9;
+  state.boostTimer = Math.max(state.boostTimer, 1.9);
+  state.speed = Math.min(MAX_SPEED * 1.34, state.speed + 2100);
+  state.shake = Math.max(state.shake, 0.35);
+  say(target ? `SLINGSHOT! Draft launch past ${target.name}!` : 'SLINGSHOT!', 2.4);
+  sound.slingshot();
+  spawnParticles('flame', 30, 1.1);
+  spawnParticles('spark', 18, 1.3);
+}
+
+function updateSlingshotDraft(dt, topSpeed) {
+  const draft = state.draft;
+  draft.cooldown = Math.max(0, draft.cooldown - dt);
+  state.slingshotTimer = Math.max(0, state.slingshotTimer - dt);
+  const me = progressOf(playerRacer());
+  let best = null;
+  let bestDz = Infinity;
+  for (const rival of state.racers) {
+    if (rival.isPlayer || rival.spinTimer > 0) continue;
+    const dz = progressOf(rival) - me;
+    if (dz > 750 && dz < 5600 && Math.abs(state.playerX - rival.x) < 0.4 && dz < bestDz) {
+      best = rival;
+      bestDz = dz;
+    }
+  }
+  const inTow = best && state.speed > MAX_SPEED * 0.45 && state.spinTimer <= 0 && draft.cooldown <= 0;
+  if (!inTow) {
+    draft.active = false;
+    draft.target = null;
+    state.slipstream = 0;
+    draft.charge = Math.max(0, draft.charge - dt * 0.32);
+    if (draft.charge <= 0) draft.warned = false;
+    return;
+  }
+  if (draft.target !== best) {
+    // Switching karts keeps half the charge. The tow is real either way,
+    // but a fresh kart ahead is a fresh pocket of air to read.
+    if (draft.target) draft.charge *= 0.5;
+    draft.target = best;
+    draft.warned = false;
+  }
+  draft.active = true;
+  const closeness = 1 - (bestDz - 750) / 4850;
+  const linedUp = 1 - Math.abs(state.playerX - best.x) / 0.4 * 0.45;
+  state.slipstream = closeness;
+  // The tow itself pulls before the launch: patient driving gains ground.
+  state.speed = Math.min(topSpeed * 1.05, state.speed + 1050 * closeness * dt);
+  draft.charge = Math.min(1, draft.charge + dt * (0.34 + 0.52 * closeness) * linedUp);
+  if (draft.charge > 0.72 && !draft.warned) {
+    draft.warned = true;
+    say(`Draft nearly full behind ${best.name}...`, 1.4);
+  }
+  if (Math.random() < 0.5) spawnParticles('spark', 1, 0.45);
+  if (draft.charge >= 1) launchSlingshot(best);
+}
+
+// Rivals run the same draft. A kart tucked behind another one charges and
+// launches past, so the pack keeps shuffling instead of forming a train.
+// If the kart in front of a charging rival is you, you hear about it.
+function updateRivalDraft(rival, dt) {
+  rival.draftCooldown = Math.max(0, (rival.draftCooldown || 0) - dt);
+  const mine = progressOf(rival);
+  let best = null;
+  let bestDz = Infinity;
+  for (const other of state.racers) {
+    if (other === rival || other.spinTimer > 0) continue;
+    const dz = progressOf(other) - mine;
+    if (dz > 750 && dz < 5200 && Math.abs(rival.x - other.x) < 0.42 && dz < bestDz) {
+      best = other;
+      bestDz = dz;
+    }
+  }
+  if (!best || rival.spinTimer > 0 || rival.draftCooldown > 0 || rival.speed < MAX_SPEED * 0.45) {
+    rival.draftCharge = Math.max(0, (rival.draftCharge || 0) - dt * 0.32);
+    return;
+  }
+  const closeness = 1 - (bestDz - 750) / 4450;
+  rival.draftCharge = Math.min(1, (rival.draftCharge || 0) + dt * (0.2 + 0.34 * closeness));
+  rival.speed = Math.min(MAX_SPEED * 1.08, rival.speed + 800 * closeness * dt);
+  if (rival.draftCharge >= 1) {
+    rival.draftCharge = 0;
+    rival.draftCooldown = 6.5;
+    rival.boostTimer = Math.max(rival.boostTimer || 0, 1.6);
+    rival.speed = Math.min(MAX_SPEED * 1.22, rival.speed + 1900);
+    if (best.isPlayer) {
+      say(`${rival.name} slingshots past you!`, 2);
+      sound.warning();
+    }
+  }
+}
+
 function autopilot() {
-  // Demo driver: steers for the racing line, drifts hard corners, uses items.
+  // Demo driver: steers for the racing line, drifts hard corners, uses
+  // items, and hunts the draft. With a rival in range it lines up behind
+  // them to charge the slingshot, then swings out as the launch lands.
   const seg = segmentAt(state.position + 2600);
-  const target = Math.max(-0.72, Math.min(0.72, -seg.curve * 0.16));
+  let target = Math.max(-0.72, Math.min(0.72, -seg.curve * 0.16));
+  const me = progressOf(playerRacer());
+  let ahead = null;
+  let aheadDz = Infinity;
+  for (const rival of state.racers) {
+    if (rival.isPlayer) continue;
+    const dz = progressOf(rival) - me;
+    if (dz > 600 && dz < 8200 && dz < aheadDz) { ahead = rival; aheadDz = dz; }
+  }
+  if (ahead && Math.abs(seg.curve) < 3.6) {
+    target = state.slingshotTimer > 0
+      ? Math.max(-0.8, Math.min(0.8, ahead.x + (state.playerX <= ahead.x ? -0.62 : 0.62)))
+      : Math.max(-0.8, Math.min(0.8, ahead.x));
+  }
   const steer = state.playerX < target - 0.06 ? 1 : state.playerX > target + 0.06 ? -1 : 0;
   return {
     steer,
@@ -445,19 +574,8 @@ function updatePlayer(dt) {
   state.playerX -= seg.curve * CENTRIFUGAL * speedPct * dt * (state.drift.active ? 0.45 : 1);
   state.playerX = Math.max(-2.35, Math.min(2.35, state.playerX));
 
-  // Slipstream: sit close behind a rival and the tow pulls you faster.
-  // It rewards patient driving and sets up a slingshot pass on straights.
-  state.slipstream = 0;
-  for (const rival of state.racers) {
-    if (rival.isPlayer) continue;
-    const dz = progressOf(rival) - progressOf(playerRacer());
-    if (dz > 900 && dz < 5200 && Math.abs(state.playerX - rival.x) < 0.34 && state.speed > MAX_SPEED * 0.5) {
-      state.slipstream = Math.min(1, (5200 - dz) / 4300);
-      state.speed = Math.min(topSpeed * 1.06, state.speed + 1500 * state.slipstream * dt);
-      if (state.slipstream > 0.72 && Math.random() < 0.35) spawnParticles('spark', 1, 0.5);
-      break;
-    }
-  }
+  // Slingshot draft: the tow charges behind a rival, full charge launches.
+  updateSlingshotDraft(dt, topSpeed);
 
   const onShortcut = seg.shortcut && state.playerX > 0.85 && state.playerX < 1.85;
   const offRoad = Math.abs(state.playerX) > 1 && !onShortcut;
@@ -576,6 +694,7 @@ function updateRivals(dt) {
 
     rival.boostTimer = Math.max(0, (rival.boostTimer || 0) - dt);
     rival.shieldTimer = Math.max(0, (rival.shieldTimer || 0) - dt);
+    updateRivalDraft(rival, dt);
     if (rival.boostTimer > 0) target = Math.max(target, MAX_SPEED * 1.12);
     rival.itemTimer -= dt;
     if (rival.itemTimer <= 0) {
@@ -741,23 +860,28 @@ function stageShot(kind) {
     }
     syncPlayer();
   } else if (kind === 'hero') {
-    // Cover frame: sunset sweeper, violet drift charged, four rivals in
-    // frame, item crates ahead, comet in hand. Pure racing, no menu.
+    // Cover frame: final lap, second place, slingshot draft just launched
+    // behind the leader on the run to the golden shortcut arch. Comet in
+    // hand, crates ahead, pack behind. Pure racing, no menu.
     state.mode = 'race';
-    state.lap = 2; playerRacer().lap = 2;
-    state.position = state.track.length * 0.342;
-    state.playerX = -0.32;
-    state.speed = MAX_SPEED * 1.04;
-    state.raceTime = 24.8; state.lapStart = 9.4; state.bestLap = 15.8;
+    state.lap = 3; playerRacer().lap = 3;
+    state.place = 2;
+    state.position = state.track.length * 0.378;
+    state.playerX = 0.5;
+    state.speed = MAX_SPEED * 1.13;
+    state.raceTime = 46.2; state.lapStart = 31.0; state.bestLap = 15.4;
     state.item = 'comet';
-    state.drift = { active: true, dir: 1, charge: 2.05 };
-    state.driftTier = 3;
-    placeRivalsAround(3, 2);
-    // Tighten the pack so the battle fills the frame.
-    const base = state.track.length + state.position;
+    state.boostTimer = 1.7;
+    state.slingshotTimer = 1.55;
+    state.driftTier = 2;
+    state.steerLean = 0.1;
+    state.banner = 'FINAL LAP!';
+    state.bannerTimer = 9;
+    const base = 2 * state.track.length + state.position;
     const spots = [
-      { d: 2700, x: 0.4 }, { d: 5400, x: -0.45 }, { d: 8800, x: 0.18 },
-      { d: -1700, x: 0.66 }, { d: -4800, x: -0.55 }, { d: -8200, x: 0.3 }, { d: -12400, x: -0.25 },
+      { d: 3350, x: 0.5 }, { d: -2700, x: -0.52 }, { d: -5800, x: 0.22 },
+      { d: -8900, x: -0.64 }, { d: -12200, x: 0.5 }, { d: -15600, x: -0.3 },
+      { d: -19200, x: 0.14 },
     ];
     state.racers.forEach((racer, i) => {
       if (racer.isPlayer) return;
@@ -770,21 +894,26 @@ function stageShot(kind) {
       if (i === 2) racer.boostTimer = 1.2;
       if (i === 4) racer.shieldTimer = 4;
     });
-    for (let i = 0; i < 34; i++) spawnParticles(i % 3 ? 'smoke' : 'spark', 1, 1.25);
+    // The draft that just launched: full meter, rings still streaming
+    // between the two karts while the boost flames burn.
+    state.draft = { charge: 1, target: state.racers[1], active: true, cooldown: 0, warned: true };
+    state.slipstream = 0.9;
+    for (let i = 0; i < 30; i++) spawnParticles(i % 3 ? 'smoke' : 'spark', 1, 1.2);
     for (const p of state.particles) { p.age = p.life * Math.random() * 0.55; p.size += Math.random() * 20; }
-    say('Violet drift charged. Let go!', 9);
+    say('SLINGSHOT! Draft launch past Mango!', 9);
   } else if (kind === 'night') {
     state.mode = 'race';
     state.lap = 3; playerRacer().lap = 3;
     state.position = state.track.length * 0.47;
-    state.playerX = 0.22;
+    state.playerX = -0.28;
     state.speed = MAX_SPEED * 1.08;
     state.boostTimer = 1.3;
     state.driftTier = 2;
+    state.drift = { active: true, dir: -1, charge: 1.35 };
     state.raceTime = 44.1; state.lapStart = 29.6; state.bestLap = 15.1;
     state.item = 'chili';
-    state.banner = 'FINAL LAP!';
-    state.bannerTimer = 9;
+    state.banner = '';
+    state.bannerTimer = 0;
     placeRivalsAround(1, 3);
     const base = 2 * state.track.length + state.position;
     const spots = [
@@ -802,7 +931,12 @@ function stageShot(kind) {
       if (i === 1) racer.boostTimer = 1.1;
     });
     state.racers.forEach((r, i) => { r.cupPoints = [27, 30, 24, 18, 21, 12, 8, 14][i]; });
-    say('Boosting past Mango in the rain!', 9);
+    // Half-charged draft behind the leader, drift smoke off the rear tires.
+    state.draft = { charge: 0.62, target: state.racers[1], active: true, cooldown: 0, warned: false };
+    state.slipstream = 0.65;
+    for (let i = 0; i < 26; i++) spawnParticles(i % 3 ? 'smoke' : 'spark', 1, 1.15);
+    for (const p of state.particles) { p.age = p.life * Math.random() * 0.55; p.size += Math.random() * 18; }
+    say('Drifting in the draft, rain and all!', 9);
   } else if (kind === 'cup') {
     state.mode = 'race';
     state.lap = 2; playerRacer().lap = 2;
@@ -842,6 +976,15 @@ function stageShot(kind) {
     state.countdown = 2.4;
     state.countdownStep = 2;
     state.place = 8;
+    // Spread the grid wider than race setup so all eight karts read.
+    state.playerX = -0.22;
+    state.racers.forEach((racer, i) => {
+      if (racer.isPlayer) return;
+      racer.z = 2700 + (7 - i) * 820;
+      const fan = 0.52 + (7 - i) * 0.06;
+      racer.x = i % 2 === 0 ? -fan : fan;
+      racer.lap = 1;
+    });
   } else if (kind === 'race') {
     state.mode = 'race';
     state.lap = 2; playerRacer().lap = 2;
@@ -885,7 +1028,7 @@ function stageShot(kind) {
   updatePlaces();
   if (kind === 'race' || kind === 'cup') state.place = 3;
   if (kind === 'drift' || kind === 'night') state.place = 2;
-  if (kind === 'hero') state.place = 4;
+  if (kind === 'hero') state.place = 2;
   if (kind === 'finish' || kind === 'podium') state.place = 1;
   if (kind === 'grid') state.place = 8;
   // Keep the tower honest with the staged place.
