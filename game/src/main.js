@@ -160,6 +160,8 @@ function setupRace() {
       skill: base.skill,
       wobble: rand() * Math.PI * 2,
       spinTimer: 0,
+      boostTimer: 0,
+      shieldTimer: 0,
       finishTime: null,
       itemTimer: 4 + rand() * 7,
     };
@@ -179,7 +181,17 @@ function startCountdown() {
 function updatePlaces() {
   const order = [...state.racers].sort((a, b) => progressOf(b) - progressOf(a));
   order.forEach((racer, i) => { racer.place = i + 1; });
+  const prev = state.place;
   state.place = playerRacer().place;
+  // Position battles get called out, so a pass feels like an event and
+  // losing a place stings enough to fight back.
+  if (state.mode === 'race' && !state.frozen && state.raceTime > 3 && prev && state.place < prev) {
+    const passed = order[state.place];
+    say(state.place === 1 ? 'P1! You lead the race!' : `P${state.place}! Passed ${passed ? passed.name : 'a rival'}!`, 1.8);
+    spawnParticles('spark', 10, 0.9);
+  } else if (state.mode === 'race' && !state.frozen && state.raceTime > 3 && prev && state.place > prev && state.spinTimer <= 0) {
+    say(`Down to P${state.place}. Fight back!`, 1.6);
+  }
   return order;
 }
 
@@ -403,18 +415,28 @@ function updatePlayer(dt) {
   }
   if (state.drift.active) {
     if (!controls.drift || state.speed < MAX_SPEED * 0.3) {
-      if (state.drift.charge > 0.55) {
-        state.boostTimer = Math.max(state.boostTimer, 0.65 + state.drift.charge * 0.55);
-        say(state.drift.charge > 1.4 ? 'Big drift boost!' : 'Drift boost!');
+      // Three tiers pay out differently. Blue is a nudge, orange is a
+      // proper shove, violet is the one that wins a straight.
+      const c = state.drift.charge;
+      const tier = c >= 1.9 ? 3 : c >= 1.15 ? 2 : c >= 0.55 ? 1 : 0;
+      if (tier > 0) {
+        state.driftTier = tier;
+        state.boostTimer = Math.max(state.boostTimer, [0, 0.8, 1.5, 2.4][tier]);
+        say(['', 'Blue drift boost!', 'Orange drift boost!', 'VIOLET BOOST!'][tier]);
         sound.boost();
-        spawnParticles('flame', 22);
+        spawnParticles('flame', 14 + tier * 10, 0.8 + tier * 0.25);
+        spawnParticles('spark', tier * 8, 1);
       }
       state.drift.active = false;
       state.drift.charge = 0;
     } else {
-      state.drift.charge = Math.min(2.2, state.drift.charge + dt * stats.driftRate);
-      if (Math.random() < 0.75) spawnParticles('smoke', 2, 0.8);
-      if (state.drift.charge > 0.55 && Math.random() < 0.5) spawnParticles('spark', 2, 0.7);
+      const before = state.drift.charge;
+      state.drift.charge = Math.min(2.3, state.drift.charge + dt * stats.driftRate);
+      for (const mark of [0.55, 1.15, 1.9]) {
+        if (before < mark && state.drift.charge >= mark) spawnParticles('spark', 12, 1.1);
+      }
+      if (Math.random() < 0.8) spawnParticles('smoke', 2, 0.85);
+      if (state.drift.charge > 0.55 && Math.random() < 0.65) spawnParticles('spark', 2, 0.75);
     }
   }
 
@@ -552,11 +574,19 @@ function updateRivals(dt) {
     const line = Math.max(-0.68, Math.min(0.68, -seg.curve * 0.13 + Math.sin(rival.wobble) * 0.22));
     rival.x += (line - rival.x) * Math.min(1, dt * 1.6);
 
+    rival.boostTimer = Math.max(0, (rival.boostTimer || 0) - dt);
+    rival.shieldTimer = Math.max(0, (rival.shieldTimer || 0) - dt);
+    if (rival.boostTimer > 0) target = Math.max(target, MAX_SPEED * 1.12);
     rival.itemTimer -= dt;
     if (rival.itemTimer <= 0) {
       rival.itemTimer = 6 + rand() * 8;
       const roll = rand();
-      if (roll < 0.34) rival.speed = Math.min(MAX_SPEED * 1.18, rival.speed + 2600);
+      if (roll < 0.34) {
+        rival.boostTimer = 1.6;
+        rival.speed = Math.min(MAX_SPEED * 1.18, rival.speed + 2600);
+      } else if (roll < 0.42) {
+        rival.shieldTimer = 6;
+      }
       else if (roll < 0.5 && gap > 0 && gap < 15000) {
         state.slicks.push({ z: rival.z - 600, x: rival.x, lap: rival.lap, age: 0, mine: false });
       } else if (roll < 0.62 && gap < -2500 && gap > -34000 && rival.place >= 4) {
@@ -686,7 +716,7 @@ function update(dt) {
 
 // Staged frames for screenshots: real game state, frozen at a good moment.
 function stageShot(kind) {
-  if (kind === 'cup' || kind === 'podium') {
+  if (kind === 'cup' || kind === 'podium' || kind === 'night') {
     state.trackChoice = 2;
     state.cup = { raceIndex: 2, points: {}, done: kind === 'podium', scoredFor: 2, standings: [] };
   }
@@ -697,6 +727,82 @@ function stageShot(kind) {
     state.driverChoice = 1;
     setupRace();
     state.mode = 'menu';
+    // Attract backdrop: a live-looking pack mid-sweeper behind the menu,
+    // not an empty grid. First screen should already look like racing.
+    state.position = state.track.length * 0.335;
+    state.playerX = -0.2;
+    state.speed = MAX_SPEED * 0.9;
+    state.lap = 2; playerRacer().lap = 2;
+    placeRivalsAround(3, 2);
+    for (const racer of state.racers) {
+      if (racer.isPlayer) continue;
+      racer.z += 11000;
+      if (racer.z >= state.track.length) { racer.z -= state.track.length; racer.lap += 1; }
+    }
+    syncPlayer();
+  } else if (kind === 'hero') {
+    // Cover frame: sunset sweeper, violet drift charged, four rivals in
+    // frame, item crates ahead, comet in hand. Pure racing, no menu.
+    state.mode = 'race';
+    state.lap = 2; playerRacer().lap = 2;
+    state.position = state.track.length * 0.342;
+    state.playerX = -0.32;
+    state.speed = MAX_SPEED * 1.04;
+    state.raceTime = 24.8; state.lapStart = 9.4; state.bestLap = 15.8;
+    state.item = 'comet';
+    state.drift = { active: true, dir: 1, charge: 2.05 };
+    state.driftTier = 3;
+    placeRivalsAround(3, 2);
+    // Tighten the pack so the battle fills the frame.
+    const base = state.track.length + state.position;
+    const spots = [
+      { d: 2700, x: 0.4 }, { d: 5400, x: -0.45 }, { d: 8800, x: 0.18 },
+      { d: -1700, x: 0.66 }, { d: -4800, x: -0.55 }, { d: -8200, x: 0.3 }, { d: -12400, x: -0.25 },
+    ];
+    state.racers.forEach((racer, i) => {
+      if (racer.isPlayer) return;
+      const spot = spots[i - 1];
+      const total = base + spot.d;
+      racer.lap = Math.floor(total / state.track.length) + 1;
+      racer.z = ((total % state.track.length) + state.track.length) % state.track.length;
+      racer.x = spot.x;
+      racer.speed = MAX_SPEED * racer.skill;
+      if (i === 2) racer.boostTimer = 1.2;
+      if (i === 4) racer.shieldTimer = 4;
+    });
+    for (let i = 0; i < 34; i++) spawnParticles(i % 3 ? 'smoke' : 'spark', 1, 1.25);
+    for (const p of state.particles) { p.age = p.life * Math.random() * 0.55; p.size += Math.random() * 20; }
+    say('Violet drift charged. Let go!', 9);
+  } else if (kind === 'night') {
+    state.mode = 'race';
+    state.lap = 3; playerRacer().lap = 3;
+    state.position = state.track.length * 0.47;
+    state.playerX = 0.22;
+    state.speed = MAX_SPEED * 1.08;
+    state.boostTimer = 1.3;
+    state.driftTier = 2;
+    state.raceTime = 44.1; state.lapStart = 29.6; state.bestLap = 15.1;
+    state.item = 'chili';
+    state.banner = 'FINAL LAP!';
+    state.bannerTimer = 9;
+    placeRivalsAround(1, 3);
+    const base = 2 * state.track.length + state.position;
+    const spots = [
+      { d: 3600, x: -0.38 }, { d: -1900, x: -0.66 }, { d: -4600, x: 0.5 },
+      { d: -7800, x: -0.4 }, { d: -11200, x: 0.25 }, { d: -15000, x: -0.2 }, { d: -19000, x: 0.45 },
+    ];
+    state.racers.forEach((racer, i) => {
+      if (racer.isPlayer) return;
+      const spot = spots[i - 1];
+      const total = base + spot.d;
+      racer.lap = Math.floor(total / state.track.length) + 1;
+      racer.z = ((total % state.track.length) + state.track.length) % state.track.length;
+      racer.x = spot.x;
+      racer.speed = MAX_SPEED * racer.skill;
+      if (i === 1) racer.boostTimer = 1.1;
+    });
+    state.racers.forEach((r, i) => { r.cupPoints = [27, 30, 24, 18, 21, 12, 8, 14][i]; });
+    say('Boosting past Mango in the rain!', 9);
   } else if (kind === 'cup') {
     state.mode = 'race';
     state.lap = 2; playerRacer().lap = 2;
@@ -778,9 +884,16 @@ function stageShot(kind) {
   syncPlayer();
   updatePlaces();
   if (kind === 'race' || kind === 'cup') state.place = 3;
-  if (kind === 'drift') state.place = 2;
+  if (kind === 'drift' || kind === 'night') state.place = 2;
+  if (kind === 'hero') state.place = 4;
   if (kind === 'finish' || kind === 'podium') state.place = 1;
   if (kind === 'grid') state.place = 8;
+  // Keep the tower honest with the staged place.
+  if (kind === 'hero' || kind === 'night') {
+    const order = [...state.racers].sort((a, b) => progressOf(b) - progressOf(a));
+    order.forEach((racer, i) => { racer.place = i + 1; });
+    state.place = playerRacer().place;
+  }
 }
 
 function placeRivalsAround(aheadCount, lap) {

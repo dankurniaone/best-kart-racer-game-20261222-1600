@@ -39,7 +39,7 @@ export const ITEMS = {
   magnet: { name: 'Magnet Yank', icon: '🧲', blurb: 'Drags the kart ahead back.' },
   ink: { name: 'Ink Slick', icon: '🖤', blurb: 'Dropped behind you. Slippery.' },
   crown: { name: 'Comet Crown', icon: '👑', blurb: 'Fast, glowing, untouchable.' },
-  comet: { name: 'Comet Chaser', icon: '☄', blurb: 'Homes in on the kart ahead. One spin.' },
+  comet: { name: 'Comet Chaser', icon: '🌠', blurb: 'Homes in on the kart ahead. One spin.' },
 };
 
 export const TRACK_CHOICES = [

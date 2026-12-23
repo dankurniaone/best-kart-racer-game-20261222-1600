@@ -133,6 +133,14 @@ export function buildTrack(choice) {
     if (i % 17 === 5) seg.sprites.push({ type: 'rock', offset: -1.8, scale: 0.8, solid: true, width: 0.45 });
     if (i % 19 === 9) seg.sprites.push({ type: 'lamp', offset: 1.35, scale: 1, solid: false, width: 0.25 });
     if (i % 23 === 12) seg.sprites.push({ type: 'flags', offset: -1.45, scale: 1, solid: false, width: 0.3 });
+    // Trackside furniture that sells speed at the edges: painted tire
+    // stacks on corner exits, cones on the apron, bunting near the grid.
+    if (Math.abs(seg.curve) > 3.2 && i % 6 === 0) {
+      const outside = seg.curve > 0 ? -1 : 1;
+      seg.sprites.push({ type: 'tires', offset: outside * 1.32, scale: 1, solid: true, width: 0.34 });
+    }
+    if (i % 13 === 4) seg.sprites.push({ type: 'cone', offset: (i % 26 === 4 ? -1 : 1) * 1.22, scale: 1, solid: false, width: 0.2 });
+    if (i < 90 && i % 15 === 7) seg.sprites.push({ type: 'bunting', offset: 0, scale: 1, solid: false, width: 0.1 });
   }
 
   // Minimap outline: integrate the curve into a closed-ish loop, then scale.
